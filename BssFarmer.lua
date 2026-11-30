@@ -297,9 +297,6 @@ task.spawn(function()
             end
             -- Fly is deliberately not implemented as repeated jumping: that was the
             -- source of the stutter. Atlas uses tween movement for reliable travel.
-            if current.fly and humanoid:GetState() == Enum.HumanoidStateType.Jumping then
-                humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
-            end
         end
         task.wait(0.1)
     end
@@ -584,7 +581,7 @@ task.spawn(function()
                                 humanoid:MoveTo(waypoint.Position)
                                 started = os.clock()
                             end
-                        until not farmRunning or not current.autofarm or current.field ~= fieldName or player.Character ~= character or (Vector3.new(root.Position.X, 0, root.Position.Z)-Vector3.new(waypoint.Position.X, 0, waypoint.Position.Z)).Magnitude < 4
+                        until converting or placingSprinklers or not farmRunning or not current.autofarm or current.field ~= fieldName or player.Character ~= character or (Vector3.new(root.Position.X, 0, root.Position.Z)-Vector3.new(waypoint.Position.X, 0, waypoint.Position.Z)).Magnitude < 4
                     end
                     return
                 end
@@ -608,11 +605,11 @@ task.spawn(function()
                             humanoid:MoveTo(waypoint.Position)
                             started = os.clock()
                         end
-                    until not farmRunning or not current.autofarm or current.field ~= fieldName or player.Character ~= character or (root.Position - waypoint.Position).Magnitude < 4
+                    until converting or placingSprinklers or not farmRunning or not current.autofarm or current.field ~= fieldName or player.Character ~= character or (root.Position - waypoint.Position).Magnitude < 4
                 end
             end)
         end
-        task.wait(0.7)
+        task.wait(0.1)
     end
 end)
 local function selectTab(name)
