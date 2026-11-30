@@ -67,19 +67,45 @@ round(close, 10)
 local launcher = make("TextButton", {Name = "Launcher", Position = UDim2.fromOffset(16, 160), Size = UDim2.fromOffset(44, 44), BackgroundColor3 = Color3.fromRGB(28, 39, 69), BorderSizePixel = 0, Text = "", Visible = false, AutoButtonColor = false, ZIndex = 10}, gui)
 round(launcher, 12)
 make("UIStroke", {Color = Color3.fromRGB(109, 143, 211), Transparency = 0.3, Thickness = 1}, launcher)
-local points = {}
+-- A filled five-point star, drawn from horizontal strips so no font glyph is needed.
+local vertices = {}
 for i = 0, 9 do
     local angle = -math.pi / 2 + i * math.pi / 5
     local radius = i % 2 == 0 and 12 or 5.5
-    points[i + 1] = Vector2.new(22 + math.cos(angle) * radius, 22 + math.sin(angle) * radius)
+    vertices[i + 1] = Vector2.new(22 + math.cos(angle) * radius, 22 + math.sin(angle) * radius)
 end
-for i = 1, 10 do
-    local a, b = points[i], points[i % 10 + 1]
-    local delta = b - a
-    local edge = make("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset((a.X + b.X) / 2, (a.Y + b.Y) / 2), Size = UDim2.fromOffset(delta.Magnitude, 2), Rotation = math.deg(math.atan2(delta.Y, delta.X)), BackgroundColor3 = Color3.fromRGB(255, 225, 145), BorderSizePixel = 0, ZIndex = 11}, launcher)
-    round(edge, 2)
+for y = 10, 33 do
+    local crossings = {}
+    for i = 1, 10 do
+        local a, b = vertices[i], vertices[i % 10 + 1]
+        if (a.Y <= y and b.Y > y) or (b.Y <= y and a.Y > y) then
+            table.insert(crossings, a.X + (y-a.Y) * (b.X-a.X) / (b.Y-a.Y))
+        end
+    end
+    table.sort(crossings)
+    for i = 1, #crossings-1, 2 do
+        make("Frame", {Position = UDim2.fromOffset(crossings[i], y), Size = UDim2.fromOffset(crossings[i+1]-crossings[i], 1.1), BackgroundColor3 = Color3.fromRGB(255, 222, 131), BorderSizePixel = 0, ZIndex = 11}, launcher)
+    end
 end
-launcher.MouseButton1Click:Connect(function() panel.Visible = true; launcher.Visible = false end)
+local pointer, pointerStart, launcherStart, moved
+launcher.InputBegan:Connect(function(input)
+    if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
+        pointer, pointerStart, launcherStart, moved = input, input.Position, launcher.Position, false
+    end
+end)
+UserInputService.InputChanged:Connect(function(input)
+    if pointer and (input.UserInputType == Enum.UserInputType.MouseMovement or input == pointer) then
+        local delta = input.Position - pointerStart
+        if delta.Magnitude > 4 then moved = true end
+        if moved then launcher.Position = UDim2.new(launcherStart.X.Scale, launcherStart.X.Offset + delta.X, launcherStart.Y.Scale, launcherStart.Y.Offset + delta.Y) end
+    end
+end)
+UserInputService.InputEnded:Connect(function(input)
+    if input == pointer then
+        if not moved then panel.Visible = true; launcher.Visible = false end
+        pointer = nil
+    end
+end)
 close.MouseButton1Click:Connect(function() panel.Visible = false; launcher.Visible = true end)
 local sidebar = make("Frame", {Name = "Sidebar", Position = UDim2.fromOffset(8, 8), Size = UDim2.new(0, 137, 1, -16), BackgroundColor3 = Color3.fromRGB(9, 15, 31), BackgroundTransparency = 0.12, BorderSizePixel = 0, ZIndex = 1}, panel)
 round(sidebar, 18)
@@ -117,9 +143,9 @@ local function action(parentObject, text, pos)
     if text == "↻" then
         button.Text = ""
         local icon = make("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(17, 17), BackgroundTransparency = 1, ZIndex = 6}, button)
-        for _, angle in ipairs({210, 240, 270, 300, 30, 60, 90, 120}) do
+        for _, angle in ipairs({190, 205, 220, 235, 250, 265, 280, 10, 25, 40, 55, 70, 85, 100}) do
             local rad = math.rad(angle)
-            local line = make("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(8.5 + math.cos(rad) * 5.4, 8.5 + math.sin(rad) * 5.4), Size = UDim2.fromOffset(3.8, 1.4), Rotation = angle + 90, BackgroundColor3 = Color3.fromRGB(230, 237, 255), BorderSizePixel = 0, ZIndex = 6}, icon)
+            local line = make("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(8.5 + math.cos(rad) * 5.4, 8.5 + math.sin(rad) * 5.4), Size = UDim2.fromOffset(2.6, 1.6), Rotation = angle + 90, BackgroundColor3 = Color3.fromRGB(230, 237, 255), BorderSizePixel = 0, ZIndex = 6}, icon)
             round(line, 1)
         end
         for _, part in ipairs({{13.2, 4.0, 35}, {13.2, 4.0, 125}, {3.8, 13.0, 35}, {3.8, 13.0, 125}}) do
@@ -143,6 +169,7 @@ make("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.Layou
 local function copy(value)
     return HttpService:JSONDecode(HttpService:JSONEncode(value))
 end
+local refreshFarm
 local render
 render = function()
     for _, child in ipairs(list:GetChildren()) do if child:IsA("Frame") then child:Destroy() end end
@@ -153,14 +180,14 @@ render = function()
         local row = make("Frame", {Size = UDim2.new(1, -5, 0, 38), BackgroundColor3 = Color3.fromRGB(23, 34, 57), BackgroundTransparency = 0.12, BorderSizePixel = 0, ZIndex = 4}, list)
         round(row, 8)
         local loadButton = make("TextButton", {Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -90, 1, 0), BackgroundTransparency = 1, Text = name, TextColor3 = Color3.fromRGB(226, 235, 250), TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBold, TextSize = 11, ZIndex = 5}, row)
-        loadButton.MouseButton1Click:Connect(function() current = copy(saved[name]); status.Text = "Загружено: " .. name end)
+        loadButton.MouseButton1Click:Connect(function() current = copy(saved[name]); if refreshFarm then refreshFarm() end; status.Text = "Загружено: " .. name end)
         local overwrite = action(row, "↻", UDim2.new(1, -70, 0, 4))
         local remove = action(row, "🗑", UDim2.new(1, -35, 0, 4))
         overwrite.MouseButton1Click:Connect(function() saved[name] = copy(current); status.Text = persist() and "Перезаписано: " .. name or "Не удалось сохранить"; animate(row, {BackgroundTransparency = 0.4}); task.delay(0.2, function() if row.Parent then animate(row, {BackgroundTransparency = 0.12}) end end) end)
         remove.MouseButton1Click:Connect(function() saved[name] = nil; status.Text = persist() and "Удалено: " .. name or "Не удалось сохранить"; row:Destroy() end)
     end
 end
-reset.MouseButton1Click:Connect(function() current = {}; status.Text = "Текущие настройки сброшены"; animate(reset, {Rotation = reset.Rotation + 180}) end)
+reset.MouseButton1Click:Connect(function() current = {}; if refreshFarm then refreshFarm() end; status.Text = "Текущие настройки сброшены"; animate(reset, {Rotation = reset.Rotation + 180}) end)
 add.MouseButton1Click:Connect(function()
     local name = nameInput.Text:match("^%s*(.-)%s*$")
     if name == "" then status.Text = "Введи название конфига"; nameInput:CaptureFocus(); return end
@@ -169,7 +196,93 @@ add.MouseButton1Click:Connect(function()
     status.Text = persist() and "Сохранено: " .. name or "Только в памяти: сохранение недоступно"
     nameInput.Text = ""; render()
 end)
+local farmPage = make("Frame", {Name = "FarmPage", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 3}, content)
+local function farmRow(y, labelText)
+    local row = make("Frame", {Position = UDim2.fromOffset(20, y), Size = UDim2.new(1, -40, 0, 40), BackgroundColor3 = Color3.fromRGB(23, 34, 57), BackgroundTransparency = 0.12, BorderSizePixel = 0, ZIndex = 4}, farmPage)
+    round(row, 8)
+    make("TextLabel", {Position = UDim2.fromOffset(12, 0), Size = UDim2.new(1, -125, 1, 0), BackgroundTransparency = 1, Text = labelText, Font = Enum.Font.GothamBold, TextSize = 11, TextColor3 = Color3.fromRGB(226,235,250), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 5}, row)
+    return row
+end
+local farmRunning = true
+local fields = {}
+local zones = workspace:FindFirstChild("FlowerZones")
+if zones then for _, zone in ipairs(zones:GetChildren()) do if zone:IsA("BasePart") then table.insert(fields, zone.Name) end end end
+table.sort(fields)
+local selectedField = farmRow(62, "Field")
+local fieldButton = make("TextButton", {Position = UDim2.new(1,-150,0,5), Size = UDim2.fromOffset(142,30), BackgroundColor3 = Color3.fromRGB(50,66,99), BorderSizePixel = 0, TextColor3 = Color3.fromRGB(235,241,255), Font = Enum.Font.GothamBold, TextSize = 10, Text = "Select field", ZIndex = 5}, selectedField)
+round(fieldButton, 8)
+local fieldsMenu = make("ScrollingFrame", {Position = UDim2.new(1,-150,0,36), Size = UDim2.fromOffset(142,145), CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3, BackgroundColor3 = Color3.fromRGB(19,29,51), BorderSizePixel = 0, Visible = false, ZIndex = 7}, selectedField)
+round(fieldsMenu,8)
+make("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder}, fieldsMenu)
+local function updateField() fieldButton.Text = current.field or "Select field" end
+for _, name in ipairs(fields) do
+    local option = make("TextButton", {Size = UDim2.new(1,-4,0,27), Text = name, Font = Enum.Font.GothamBold, TextSize = 10, TextColor3 = Color3.fromRGB(235,241,255), BackgroundTransparency = 1, ZIndex = 8}, fieldsMenu)
+    option.MouseButton1Click:Connect(function() current.field = name; fieldsMenu.Visible = false; updateField() end)
+end
+fieldButton.MouseButton1Click:Connect(function() fieldsMenu.Visible = not fieldsMenu.Visible end)
+local farmButtons = {}
+local function toggle(y, labelText, key)
+    local row = farmRow(y, labelText)
+    local button = make("TextButton", {Position = UDim2.new(1,-56,0,8), Size = UDim2.fromOffset(44,24), BackgroundColor3 = Color3.fromRGB(60,72,96), BorderSizePixel = 0, Text = "", ZIndex = 5}, row)
+    round(button, 12)
+    local knob = make("Frame", {Position = UDim2.fromOffset(3,3), Size = UDim2.fromOffset(18,18), BackgroundColor3 = Color3.fromRGB(241,245,255), BorderSizePixel = 0, ZIndex = 6}, button)
+    round(knob, 9)
+    local function update()
+        local on = current[key] == true
+        animate(button, {BackgroundColor3 = on and Color3.fromRGB(71,130,210) or Color3.fromRGB(60,72,96)})
+        animate(knob, {Position = UDim2.fromOffset(on and 23 or 3,3)})
+    end
+    button.MouseButton1Click:Connect(function() current[key] = not current[key]; update() end)
+    farmButtons[key] = update
+    update()
+end
+toggle(110, "Autofarm", "autofarm")
+toggle(158, "Auto Dig", "autodig")
+refreshFarm = function() updateField(); for _, update in pairs(farmButtons) do update() end end
+local function stopFarm() farmRunning = false end
+gui.Destroying:Connect(stopFarm)
+task.spawn(function()
+    while farmRunning and gui.Parent do
+        if current.autodig then
+            pcall(function()
+                local collectors = game:GetService("ReplicatedStorage"):FindFirstChild("Collectors")
+                local mod = collectors and collectors:FindFirstChild("LocalCollect")
+                if mod then require(mod).Run() end
+            end)
+        end
+        task.wait(0.2)
+    end
+end)
+task.spawn(function()
+    while farmRunning and gui.Parent do
+        if current.autofarm and current.field then
+            pcall(function()
+                local zone = zones and zones:FindFirstChild(current.field)
+                local character = player.Character
+                local root = character and character:FindFirstChild("HumanoidRootPart")
+                local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+                if not (zone and root and humanoid) then return end
+                local collectibles = workspace:FindFirstChild("Collectibles")
+                local target, best = nil, math.huge
+                if collectibles then
+                    for _, token in ipairs(collectibles:GetChildren()) do
+                        if token:IsA("BasePart") and token.Transparency < 1 then
+                            local localPos = zone.CFrame:PointToObjectSpace(token.Position)
+                            if math.abs(localPos.X) <= zone.Size.X/2 and math.abs(localPos.Z) <= zone.Size.Z/2 then
+                                local distance = (root.Position-token.Position).Magnitude
+                                if distance < best then best, target = distance, token end
+                            end
+                        end
+                    end
+                end
+                humanoid:MoveTo(target and target.Position or zone.Position)
+            end)
+        end
+        task.wait(0.7)
+    end
+end)
 local function selectTab(name)
+    farmPage.Visible = name == "Farm"
     title.Text = name
     page.Visible = name == "Config"
     for _, button in ipairs({farmTab, configTab}) do
@@ -200,6 +313,7 @@ moveConnection = UserInputService.InputChanged:Connect(function(input)
         panel.Position = UDim2.new(startPosition.X.Scale, startPosition.X.Offset + delta.X, startPosition.Y.Scale, startPosition.Y.Offset + delta.Y)
     end
 end)
+
 
 
 
