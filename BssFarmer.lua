@@ -2,6 +2,7 @@
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
+local PathfindingService = game:GetService("PathfindingService")
 local player = Players.LocalPlayer
 if not player then return end
 local parent = player:WaitForChild("PlayerGui")
@@ -299,7 +300,27 @@ task.spawn(function()
                         end
                     end
                 end
-                humanoid:MoveTo(target and target.Position or zone.Position)
+                local relative = zone.CFrame:PointToObjectSpace(root.Position)
+                local inField = math.abs(relative.X) <= zone.Size.X/2 and math.abs(relative.Z) <= zone.Size.Z/2 and math.abs(relative.Y) < 18
+                local destination = target and target.Position or zone.Position
+                if inField then
+                    humanoid:MoveTo(destination)
+                    return
+                end
+                local fieldName = current.field
+                local path = PathfindingService:CreatePath({AgentRadius = 2, AgentHeight = 5, AgentCanJump = true, WaypointSpacing = 4})
+                local ok = pcall(function() path:ComputeAsync(root.Position, zone.Position) end)
+                if not ok or path.Status ~= Enum.PathStatus.Success then return end
+                for _, waypoint in ipairs(path:GetWaypoints()) do
+                    if not farmRunning or not gui.Parent or not current.autofarm or current.field ~= fieldName or player.Character ~= character then break end
+                    if waypoint.Action == Enum.PathWaypointAction.Jump then humanoid.Jump = true end
+                    humanoid:MoveTo(waypoint.Position)
+                    local started = os.clock()
+                    repeat
+                        task.wait(0.12)
+                    until not farmRunning or not current.autofarm or current.field ~= fieldName or player.Character ~= character or (root.Position - waypoint.Position).Magnitude < 4 or os.clock() - started > 3
+                    if (root.Position - waypoint.Position).Magnitude >= 4 then break end
+                end
             end)
         end
         task.wait(0.7)
