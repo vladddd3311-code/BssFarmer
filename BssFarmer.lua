@@ -1,6 +1,7 @@
 -- BssFarmer: minimalist interface
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
+local TweenService = game:GetService("TweenService")
 local player = Players.LocalPlayer
 if not player then return end
 local parent = player:WaitForChild("PlayerGui")
@@ -51,10 +52,14 @@ local stars = {
     {0.28,0.83,2}, {0.43,0.63,1}, {0.59,0.79,2}, {0.73,0.59,1},
     {0.89,0.80,2}, {0.96,0.64,1},
 }
-for _, star in ipairs(stars) do
+for index, star in ipairs(stars) do
     local dot = make("Frame", {Position = UDim2.fromScale(star[1], star[2]), Size = UDim2.fromOffset(star[3], star[3]), BackgroundColor3 = Color3.fromRGB(207, 208, 245), BackgroundTransparency = 0.3, BorderSizePixel = 0, ZIndex = 1}, panel)
     round(dot, 4)
+    TweenService:Create(dot, TweenInfo.new(1.6 + (index % 5) * 0.5, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true, (index % 4) * 0.3), {BackgroundTransparency = 0.85}):Play()
 end
+local glow = make("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.75, 0.64), Size = UDim2.fromOffset(230, 230), BackgroundColor3 = Color3.fromRGB(74, 54, 125), BackgroundTransparency = 0.94, BorderSizePixel = 0, ZIndex = 1}, panel)
+round(glow, 200)
+TweenService:Create(glow, TweenInfo.new(9, Enum.EasingStyle.Sine, Enum.EasingDirection.InOut, -1, true), {Position = UDim2.fromScale(0.52, 0.73), BackgroundTransparency = 0.97}):Play()
 local header = make("Frame", {BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 62), Active = true, ZIndex = 2}, panel)
 make("TextLabel", {BackgroundTransparency = 1, Position = UDim2.fromOffset(24, 0), Size = UDim2.new(1, -90, 1, 0), Text = "BssFarmer", TextColor3 = Color3.fromRGB(242, 241, 250), Font = Enum.Font.GothamBold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2}, header)
 local close = make("TextButton", {Position = UDim2.new(1, -50, 0, 16), Size = UDim2.fromOffset(30, 30), BackgroundColor3 = Color3.fromRGB(44, 44, 63), BorderSizePixel = 0, Text = "×", TextColor3 = Color3.fromRGB(240, 239, 250), Font = Enum.Font.GothamBold, TextSize = 16, ZIndex = 3}, header)
@@ -81,3 +86,4 @@ moveConnection = UserInputService.InputChanged:Connect(function(input)
         panel.Position = UDim2.new(startPosition.X.Scale, startPosition.X.Offset + delta.X, startPosition.Y.Scale, startPosition.Y.Offset + delta.Y)
     end
 end)
+
