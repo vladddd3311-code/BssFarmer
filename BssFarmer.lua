@@ -211,7 +211,7 @@ table.sort(fields)
 local selectedField = farmRow(62, "Field")
 local fieldButton = make("TextButton", {Position = UDim2.new(1,-150,0,5), Size = UDim2.fromOffset(142,30), BackgroundColor3 = Color3.fromRGB(50,66,99), BorderSizePixel = 0, TextColor3 = Color3.fromRGB(235,241,255), Font = Enum.Font.GothamBold, TextSize = 10, Text = "Select field", ZIndex = 5}, selectedField)
 round(fieldButton, 8)
-local fieldsMenu = make("ScrollingFrame", {Position = UDim2.new(1,-150,0,36), Size = UDim2.fromOffset(142,145), CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3, BackgroundColor3 = Color3.fromRGB(19,29,51), BorderSizePixel = 0, Visible = false, ZIndex = 7}, selectedField)
+local fieldsMenu = make("ScrollingFrame", {Position = UDim2.new(1,-170,0,101), Size = UDim2.fromOffset(142,165), CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ScrollBarThickness = 3, BackgroundColor3 = Color3.fromRGB(19,29,51), BorderSizePixel = 0, Visible = false, ZIndex = 7}, farmPage)
 round(fieldsMenu,8)
 make("UIListLayout", {SortOrder = Enum.SortOrder.LayoutOrder}, fieldsMenu)
 local function updateField() fieldButton.Text = current.field or "Select field" end
@@ -238,9 +238,33 @@ local function toggle(y, labelText, key)
 end
 toggle(110, "Autofarm", "autofarm")
 toggle(158, "Auto Dig", "autodig")
+toggle(206, "Auto Sprinkler", "autosprinkler")
 refreshFarm = function() updateField(); for _, update in pairs(farmButtons) do update() end end
 local function stopFarm() farmRunning = false end
 gui.Destroying:Connect(stopFarm)
+task.spawn(function()
+    local lastField, wasEnabled = nil, false
+    while farmRunning and gui.Parent do
+        if not current.autosprinkler or not current.autofarm then
+            wasEnabled, lastField = false, nil
+        elseif current.field then
+            local zone = zones and zones:FindFirstChild(current.field)
+            local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+            if zone and root and (not wasEnabled or lastField ~= current.field) then
+                local pos = zone.CFrame:PointToObjectSpace(root.Position)
+                if math.abs(pos.X) <= zone.Size.X/2 and math.abs(pos.Z) <= zone.Size.Z/2 then
+                    local events = game:GetService("ReplicatedStorage"):FindFirstChild("Events")
+                    local remote = events and events:FindFirstChild("PlayerActivesCommand")
+                    if remote and remote:IsA("RemoteEvent") then
+                        remote:FireServer({Name = "Sprinkler Builder"})
+                        wasEnabled, lastField = true, current.field
+                    end
+                end
+            end
+        end
+        task.wait(2)
+    end
+end)
 task.spawn(function()
     while farmRunning and gui.Parent do
         if current.autodig then
