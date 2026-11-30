@@ -68,7 +68,8 @@ close.MouseButton1Click:Connect(function()
     if cameraConnection then cameraConnection:Disconnect() end
     gui:Destroy()
 end)
-make("Frame", {Position = UDim2.fromOffset(24, 61), Size = UDim2.new(1, -48, 0, 1), BackgroundColor3 = Color3.fromRGB(66, 65, 88), BackgroundTransparency = 0.3, BorderSizePixel = 0, ZIndex = 2}, panel)
+make("Frame", {Name = "Sidebar", Position = UDim2.fromOffset(0, 62), Size = UDim2.new(0, 145, 1, -62), BackgroundColor3 = Color3.fromRGB(7, 14, 34), BackgroundTransparency = 0.42, BorderSizePixel = 0, ZIndex = 2}, panel)
+make("Frame", {Name = "SidebarDivider", Position = UDim2.fromOffset(145, 62), Size = UDim2.new(0, 1, 1, -62), BackgroundColor3 = Color3.fromRGB(90, 113, 158), BackgroundTransparency = 0.65, BorderSizePixel = 0, ZIndex = 2}, panel)
 local dragging, dragStart, startPosition = false, nil, nil
 header.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -86,6 +87,7 @@ moveConnection = UserInputService.InputChanged:Connect(function(input)
         panel.Position = UDim2.new(startPosition.X.Scale, startPosition.X.Offset + delta.X, startPosition.Y.Scale, startPosition.Y.Offset + delta.Y)
     end
 end)
+
 
 
 
