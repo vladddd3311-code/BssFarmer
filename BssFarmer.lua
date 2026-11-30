@@ -198,7 +198,7 @@ add.MouseButton1Click:Connect(function()
     status.Text = persist() and "Сохранено: " .. name or "Только в памяти: сохранение недоступно"
     nameInput.Text = ""; render()
 end)
-local farmPage = make("Frame", {Name = "FarmPage", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 3}, content)
+local farmPage = make("ScrollingFrame", {Name = "FarmPage", BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, CanvasSize = UDim2.fromOffset(0, 430), Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 3}, content)
 local function farmRow(y, labelText)
     local row = make("Frame", {Position = UDim2.fromOffset(20, y), Size = UDim2.new(1, -40, 0, 40), BackgroundColor3 = Color3.fromRGB(23, 34, 57), BackgroundTransparency = 0.12, BorderSizePixel = 0, ZIndex = 4}, farmPage)
     round(row, 8)
@@ -242,7 +242,13 @@ toggle(110, "Autofarm", "autofarm")
 toggle(158, "Auto Dig", "autodig")
 toggle(206, "Auto Sprinkler", "autosprinkler")
 toggle(254, "Ignore Honey Tokens", "ignoreHoney")
-refreshFarm = function() updateField(); for _, update in pairs(farmButtons) do update() end end
+local convertHeading = make("TextLabel", {Position = UDim2.fromOffset(20, 305), Size = UDim2.new(1,-40,0,22), BackgroundTransparency = 1, Text = "Convert Settings", Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = Color3.fromRGB(235,241,255), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 4}, farmPage)
+toggle(334, "Convert Honey", "convertHoney")
+local thresholdRow = farmRow(382, "Convert Honey At (%)")
+local thresholdInput = make("TextBox", {Position = UDim2.new(1,-64,0,5), Size = UDim2.fromOffset(56,30), BackgroundColor3 = Color3.fromRGB(50,66,99), BorderSizePixel = 0, TextColor3 = Color3.fromRGB(235,241,255), Font = Enum.Font.GothamBold, TextSize = 11, Text = tostring(current.convertHoneyAt or 100), ClearTextOnFocus = false, ZIndex = 5}, thresholdRow)
+round(thresholdInput, 8)
+thresholdInput.FocusLost:Connect(function() current.convertHoneyAt = math.clamp(tonumber(thresholdInput.Text) or 100,1,100); thresholdInput.Text = tostring(current.convertHoneyAt) end)
+refreshFarm = function() thresholdInput.Text = tostring(current.convertHoneyAt or 100); updateField(); for _, update in pairs(farmButtons) do update() end end
 local function stopFarm() farmRunning = false end
 gui.Destroying:Connect(stopFarm)
 -- Route graph extracted from the Atlas archive. Special cannon/toy links are not used.
@@ -309,10 +315,21 @@ local function atlasRoute(from, destination)
 end
 
 local placingSprinklers = false
+local converting = false
+local function atlasSecureCall(callback, ...)
+    local args = table.pack(...)
+    local oldIdentity
+    if type(getthreadidentity) == "function" then pcall(function() oldIdentity = getthreadidentity() end) end
+    if type(setthreadidentity) == "function" then pcall(setthreadidentity, 5) end
+    local result = table.pack(pcall(function() return callback(table.unpack(args, 1, args.n)) end))
+    if oldIdentity and type(setthreadidentity) == "function" then pcall(setthreadidentity, oldIdentity) end
+    if not result[1] then error(result[2]) end
+    return table.unpack(result, 2, result.n)
+end
 task.spawn(function()
     local lastField, wasEnabled = nil, false
     while farmRunning and gui.Parent do
-        if not current.autosprinkler or not current.autofarm then
+        if not current.autosprinkler or not current.autofarm or converting then
             wasEnabled, lastField = false, nil
         elseif current.field then
             local fieldName = current.field
@@ -330,7 +347,7 @@ task.spawn(function()
                         local events = storage:FindFirstChild("Events")
                         local remote = events and events:FindFirstChild("PlayerActivesCommand")
                         if not (statModule and remote and remote:IsA("RemoteEvent")) then return end
-                        local sprinkler = require(statModule).Get("EquippedSprinkler")
+                        local sprinkler = atlasSecureCall(require(statModule).Get, nil, "EquippedSprinkler")
                         local offsets = {
                             ["Basic Sprinkler"] = {Vector3.new(0,0,0)},
                             ["The Supreme Saturator"] = {Vector3.new(0,0,0)},
@@ -362,6 +379,57 @@ task.spawn(function()
 end)
 task.spawn(function()
     while farmRunning and gui.Parent do
+        local stats = player:FindFirstChild("CoreStats")
+        local pollen = stats and stats:FindFirstChild("Pollen")
+        local capacity = stats and stats:FindFirstChild("Capacity")
+        if current.autofarm and current.convertHoney and pollen and capacity and capacity.Value > 0 and pollen.Value / capacity.Value * 100 >= (tonumber(current.convertHoneyAt) or 100) then
+            converting = true
+            local ok = pcall(function()
+                local spawn = player:FindFirstChild("SpawnPos")
+                local character = player.Character
+                local root = character and character:FindFirstChild("HumanoidRootPart")
+                local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+                if not (spawn and root and humanoid) then return end
+                local destination = spawn.Value.Position
+                local route = atlasRoute(root.Position, destination)
+                if route then
+                    for _, wp in ipairs(route) do
+                        if not farmRunning or not current.autofarm or not current.convertHoney or player.Character ~= character then return end
+                        if wp.Label == "Jump" or wp.Label == "Jump1" then humanoid.Jump = true end
+                        humanoid:MoveTo(wp.Position)
+                        local started = os.clock()
+                        repeat task.wait(0.15) until (Vector3.new(root.Position.X,0,root.Position.Z)-Vector3.new(wp.Position.X,0,wp.Position.Z)).Magnitude < 5 or os.clock()-started > 5 or not current.autofarm
+                        if os.clock()-started > 5 then return end
+                    end
+                else
+                    humanoid:MoveTo(destination)
+                    local started = os.clock()
+                    repeat task.wait(0.2) until (root.Position-destination).Magnitude < 10 or os.clock()-started > 12 or not current.autofarm
+                end
+                if (root.Position-destination).Magnitude > 12 or not current.autofarm then return end
+                local storage = game:GetService("ReplicatedStorage")
+                local activatables = storage:FindFirstChild("Activatables")
+                local hives = activatables and activatables:FindFirstChild("Hives")
+                local honeycomb = player:FindFirstChild("Honeycomb")
+                local hive = honeycomb and honeycomb.Value
+                local platform = hive and hive:FindFirstChild("Platform")
+                if hives and platform then
+                    atlasSecureCall(require(hives).ButtonEffect, player, platform.Value)
+                else
+                    VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                    task.wait(0.1)
+                    VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                end
+                local started = os.clock()
+                while farmRunning and current.autofarm and current.convertHoney and pollen.Value > 0 and os.clock()-started < 240 do task.wait(1) end
+            end)
+            converting = false
+        end
+        task.wait(2)
+    end
+end)
+task.spawn(function()
+    while farmRunning and gui.Parent do
         if current.autodig then
             pcall(function()
                 local collectors = game:GetService("ReplicatedStorage"):FindFirstChild("Collectors")
@@ -374,7 +442,7 @@ task.spawn(function()
 end)
 task.spawn(function()
     while farmRunning and gui.Parent do
-        if current.autofarm and current.field and not placingSprinklers then
+        if current.autofarm and current.field and not placingSprinklers and not converting then
             pcall(function()
                 local zone = zones and zones:FindFirstChild(current.field)
                 local character = player.Character
@@ -442,7 +510,7 @@ task.spawn(function()
                 local route = atlasRoute(root.Position, zone.Position)
                 if route then
                     for _, waypoint in ipairs(route) do
-                        if placingSprinklers or not farmRunning or not gui.Parent or not current.autofarm or current.field ~= fieldName or player.Character ~= character then break end
+                        if converting or placingSprinklers or not farmRunning or not gui.Parent or not current.autofarm or current.field ~= fieldName or player.Character ~= character then break end
                         if waypoint.Label == "Jump" or waypoint.Label == "Jump1" then humanoid.Jump = true end
                         humanoid:MoveTo(waypoint.Position)
                         local started = os.clock()
@@ -461,7 +529,7 @@ task.spawn(function()
                     return
                 end
                 for _, waypoint in ipairs(path:GetWaypoints()) do
-                    if placingSprinklers or not farmRunning or not gui.Parent or not current.autofarm or current.field ~= fieldName or player.Character ~= character then break end
+                    if converting or placingSprinklers or not farmRunning or not gui.Parent or not current.autofarm or current.field ~= fieldName or player.Character ~= character then break end
                     if waypoint.Action == Enum.PathWaypointAction.Jump then humanoid.Jump = true end
                     humanoid:MoveTo(waypoint.Position)
                     local started = os.clock()
