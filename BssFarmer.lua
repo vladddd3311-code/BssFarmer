@@ -72,6 +72,26 @@ local sidebar = make("Frame", {Name = "Sidebar", Position = UDim2.fromOffset(8, 
 round(sidebar, 18)
 local content = make("Frame", {Name = "Content", Position = UDim2.fromOffset(153, 8), Size = UDim2.new(1, -161, 1, -16), BackgroundColor3 = Color3.fromRGB(28, 37, 60), BackgroundTransparency = 0.28, BorderSizePixel = 0, ZIndex = 1}, panel)
 round(content, 12)
+local title = make("TextLabel", {Name = "PageTitle", BackgroundTransparency = 1, Position = UDim2.fromOffset(20, 20), Size = UDim2.new(1, -70, 0, 25), Text = "Farm", Font = Enum.Font.GothamBold, TextSize = 14, TextColor3 = Color3.fromRGB(235, 241, 255), TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 3}, content)
+local function makeTab(name, position)
+    local button = make("TextButton", {Name = name, Position = position, Size = UDim2.new(1, -16, 0, 38), BackgroundColor3 = Color3.fromRGB(45, 66, 106), BackgroundTransparency = 1, BorderSizePixel = 0, Text = name, TextColor3 = Color3.fromRGB(170, 184, 211), Font = Enum.Font.GothamBold, TextSize = 12, TextXAlignment = Enum.TextXAlignment.Left, AutoButtonColor = false, ZIndex = 3}, sidebar)
+    round(button, 9)
+    make("UIPadding", {PaddingLeft = UDim.new(0, 12)}, button)
+    return button
+end
+local farmTab = makeTab("Farm", UDim2.fromOffset(8, 60))
+local configTab = makeTab("Config", UDim2.new(0, 8, 1, -46))
+local function selectTab(name)
+    title.Text = name
+    for _, button in ipairs({farmTab, configTab}) do
+        local active = button.Name == name
+        button.BackgroundTransparency = active and 0.3 or 1
+        button.TextColor3 = active and Color3.fromRGB(243, 247, 255) or Color3.fromRGB(170, 184, 211)
+    end
+end
+farmTab.MouseButton1Click:Connect(function() selectTab("Farm") end)
+configTab.MouseButton1Click:Connect(function() selectTab("Config") end)
+selectTab("Farm")
 local dragging, dragStart, startPosition = false, nil, nil
 header.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -89,6 +109,7 @@ moveConnection = UserInputService.InputChanged:Connect(function(input)
         panel.Position = UDim2.new(startPosition.X.Scale, startPosition.X.Offset + delta.X, startPosition.Y.Scale, startPosition.Y.Offset + delta.Y)
     end
 end)
+
 
 
 
