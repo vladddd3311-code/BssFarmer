@@ -243,23 +243,52 @@ toggle(206, "Auto Sprinkler", "autosprinkler")
 refreshFarm = function() updateField(); for _, update in pairs(farmButtons) do update() end end
 local function stopFarm() farmRunning = false end
 gui.Destroying:Connect(stopFarm)
+local placingSprinklers = false
 task.spawn(function()
     local lastField, wasEnabled = nil, false
     while farmRunning and gui.Parent do
         if not current.autosprinkler or not current.autofarm then
             wasEnabled, lastField = false, nil
         elseif current.field then
-            local zone = zones and zones:FindFirstChild(current.field)
-            local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
-            if zone and root and (not wasEnabled or lastField ~= current.field) then
-                local pos = zone.CFrame:PointToObjectSpace(root.Position)
-                if math.abs(pos.X) <= zone.Size.X/2 and math.abs(pos.Z) <= zone.Size.Z/2 then
-                    local events = game:GetService("ReplicatedStorage"):FindFirstChild("Events")
-                    local remote = events and events:FindFirstChild("PlayerActivesCommand")
-                    if remote and remote:IsA("RemoteEvent") then
-                        remote:FireServer({Name = "Sprinkler Builder"})
-                        wasEnabled, lastField = true, current.field
-                    end
+            local fieldName = current.field
+            local zone = zones and zones:FindFirstChild(fieldName)
+            local character = player.Character
+            local root = character and character:FindFirstChild("HumanoidRootPart")
+            local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+            if zone and root and humanoid and (not wasEnabled or lastField ~= fieldName) then
+                local relative = zone.CFrame:PointToObjectSpace(root.Position)
+                if math.abs(relative.X) <= zone.Size.X/2 and math.abs(relative.Z) <= zone.Size.Z/2 and math.abs(relative.Y) < 18 then
+                    placingSprinklers = true
+                    local success = pcall(function()
+                        local storage = game:GetService("ReplicatedStorage")
+                        local statModule = storage:FindFirstChild("ClientStatCache")
+                        local events = storage:FindFirstChild("Events")
+                        local remote = events and events:FindFirstChild("PlayerActivesCommand")
+                        if not (statModule and remote and remote:IsA("RemoteEvent")) then return end
+                        local sprinkler = require(statModule).Get("EquippedSprinkler")
+                        local offsets = {
+                            ["Basic Sprinkler"] = {Vector3.new(0,0,0)},
+                            ["The Supreme Saturator"] = {Vector3.new(0,0,0)},
+                            ["Silver Soakers"] = {Vector3.new(-12,0,-12), Vector3.new(12,0,12)},
+                            ["Golden Gushers"] = {Vector3.new(12,0,-12), Vector3.new(-16,0,-12), Vector3.new(0,0,12)},
+                            ["Diamond Drenchers"] = {Vector3.new(-16,0,0), Vector3.new(16,0,0), Vector3.new(0,0,16), Vector3.new(0,0,-16)},
+                        }
+                        local positions = offsets[sprinkler]
+                        if not positions then return end
+                        for i, offset in ipairs(positions) do
+                            if not farmRunning or not current.autofarm or not current.autosprinkler or current.field ~= fieldName or player.Character ~= character then return end
+                            local destination = zone.Position + offset
+                            humanoid:MoveTo(destination)
+                            local start = os.clock()
+                            repeat task.wait(0.1) until not current.autofarm or not current.autosprinkler or current.field ~= fieldName or (root.Position-destination).Magnitude < 5 or os.clock()-start > 8
+                            if not current.autofarm or not current.autosprinkler or current.field ~= fieldName or (root.Position-destination).Magnitude >= 5 then return end
+                            task.wait(i > 1 and 0.3 or 0.1)
+                            remote:FireServer({Name = "Sprinkler Builder"})
+                            if i < #positions then task.wait(0.8) end
+                        end
+                        wasEnabled, lastField = true, fieldName
+                    end)
+                    placingSprinklers = false
                 end
             end
         end
@@ -280,7 +309,7 @@ task.spawn(function()
 end)
 task.spawn(function()
     while farmRunning and gui.Parent do
-        if current.autofarm and current.field then
+        if current.autofarm and current.field and not placingSprinklers then
             pcall(function()
                 local zone = zones and zones:FindFirstChild(current.field)
                 local character = player.Character
@@ -312,7 +341,7 @@ task.spawn(function()
                 local ok = pcall(function() path:ComputeAsync(root.Position, zone.Position) end)
                 if not ok or path.Status ~= Enum.PathStatus.Success then return end
                 for _, waypoint in ipairs(path:GetWaypoints()) do
-                    if not farmRunning or not gui.Parent or not current.autofarm or current.field ~= fieldName or player.Character ~= character then break end
+                    if placingSprinklers or not farmRunning or not gui.Parent or not current.autofarm or current.field ~= fieldName or player.Character ~= character then break end
                     if waypoint.Action == Enum.PathWaypointAction.Jump then humanoid.Jump = true end
                     humanoid:MoveTo(waypoint.Position)
                     local started = os.clock()
