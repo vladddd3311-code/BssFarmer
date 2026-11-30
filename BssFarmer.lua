@@ -1,79 +1,69 @@
--- BssFarmer — interface foundation
--- Farming features will be added when their behavior is specified.
+-- BssFarmer: minimalist interface
 local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local player = Players.LocalPlayer
 if not player then return end
 local parent = player:WaitForChild("PlayerGui")
-local previous = parent:FindFirstChild("BssFarmer")
-if previous then previous:Destroy() end
-
+local old = parent:FindFirstChild("BssFarmer")
+if old then old:Destroy() end
 local gui = Instance.new("ScreenGui")
 gui.Name = "BssFarmer"
 gui.ResetOnSpawn = false
 gui.ZIndexBehavior = Enum.ZIndexBehavior.Sibling
 gui.Parent = parent
-
-local function create(class, properties, parentObject)
+local function make(class, props, parentObject)
     local object = Instance.new(class)
-    for key, value in pairs(properties) do object[key] = value end
+    for key, value in pairs(props) do object[key] = value end
     object.Parent = parentObject
     return object
 end
-local function corner(object, radius)
-    create("UICorner", {CornerRadius = UDim.new(0, radius)}, object)
+local function round(object, radius)
+    make("UICorner", {CornerRadius = UDim.new(0, radius)}, object)
 end
-local function label(parentObject, text, position, size, color, font, textSize)
-    return create("TextLabel", {
-        BackgroundTransparency = 1, Position = position, Size = size,
-        Text = text, TextColor3 = color, Font = font, TextSize = textSize,
-        TextXAlignment = Enum.TextXAlignment.Left,
-    }, parentObject)
-end
-local ink = Color3.fromRGB(241, 240, 232)
-local muted = Color3.fromRGB(151, 157, 151)
-local accent = Color3.fromRGB(244, 194, 82)
-local panel = create("Frame", {
+local panel = make("Frame", {
     Name = "Panel", AnchorPoint = Vector2.new(0.5, 0.5),
-    Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(560, 340),
-    BackgroundColor3 = Color3.fromRGB(23, 28, 27), BorderSizePixel = 0,
-    Active = true,
+    Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(700, 420),
+    BackgroundColor3 = Color3.fromRGB(15, 17, 31), BorderSizePixel = 0,
+    ClipsDescendants = true, Active = true,
 }, gui)
-corner(panel, 18)
-create("UIStroke", {Color = Color3.fromRGB(53, 61, 56), Thickness = 1}, panel)
-create("UISizeConstraint", {MaxSize = Vector2.new(560, 340), MinSize = Vector2.new(280, 230)}, panel)
--- Keep the panel within smaller phone screens.
+round(panel, 18)
+make("UIStroke", {Color = Color3.fromRGB(65, 67, 95), Thickness = 1}, panel)
+make("UIGradient", {
+    Color = ColorSequence.new({
+        ColorSequenceKeypoint.new(0, Color3.fromRGB(19, 21, 41)),
+        ColorSequenceKeypoint.new(0.55, Color3.fromRGB(16, 18, 32)),
+        ColorSequenceKeypoint.new(1, Color3.fromRGB(29, 22, 43)),
+    }), Rotation = 25,
+}, panel)
 local function fit()
-    local viewport = workspace.CurrentCamera and workspace.CurrentCamera.ViewportSize
-    if viewport then panel.Size = UDim2.fromOffset(math.min(560, viewport.X - 24), math.min(340, viewport.Y - 24)) end
+    local camera = workspace.CurrentCamera
+    if not camera then return end
+    local v = camera.ViewportSize
+    panel.Size = UDim2.fromOffset(math.max(1, math.min(700, v.X - 24)), math.max(1, math.min(420, v.Y - 24)))
 end
 fit()
 local camera = workspace.CurrentCamera
-if camera then camera:GetPropertyChangedSignal("ViewportSize"):Connect(fit) end
-
-local header = create("Frame", {BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 66), Active = true}, panel)
-local mark = create("Frame", {Position = UDim2.fromOffset(22, 19), Size = UDim2.fromOffset(26, 26), BackgroundColor3 = accent, BorderSizePixel = 0}, header)
-corner(mark, 10)
-local bee = label(mark, "B", UDim2.fromOffset(0, 0), UDim2.fromScale(1, 1), Color3.fromRGB(37, 32, 22), Enum.Font.GothamBold, 14)
-bee.TextXAlignment = Enum.TextXAlignment.Center
-label(header, "BssFarmer", UDim2.fromOffset(64, 18), UDim2.fromOffset(180, 21), ink, Enum.Font.GothamBold, 14)
-label(header, "BEE SWARM SIMULATOR", UDim2.fromOffset(65, 40), UDim2.fromOffset(200, 14), muted, Enum.Font.GothamBold, 8)
-local close = create("TextButton", {Position = UDim2.new(1, -52, 0, 19), Size = UDim2.fromOffset(30, 30), BackgroundColor3 = Color3.fromRGB(37, 43, 40), BorderSizePixel = 0, Text = "×", TextColor3 = ink, Font = Enum.Font.Gotham, TextSize = 20, AutoButtonColor = true}, header)
-corner(close, 10)
-close.MouseButton1Click:Connect(function() gui:Destroy() end)
-create("Frame", {Position = UDim2.fromOffset(22, 65), Size = UDim2.new(1, -44, 0, 1), BackgroundColor3 = Color3.fromRGB(49, 56, 52), BorderSizePixel = 0}, panel)
-
-label(panel, "Панель управления", UDim2.fromOffset(24, 88), UDim2.new(1, -48, 0, 27), ink, Enum.Font.GothamBold, 15)
-local description = label(panel, "Здесь появятся настройки ферма, когда мы добавим функции.", UDim2.fromOffset(24, 123), UDim2.new(1, -48, 0, 38), muted, Enum.Font.GothamBold, 11)
-description.TextWrapped = true
-description.TextYAlignment = Enum.TextYAlignment.Top
-local status = create("Frame", {Position = UDim2.new(0, 22, 1, -66), Size = UDim2.new(1, -44, 0, 44), BackgroundColor3 = Color3.fromRGB(32, 39, 35), BorderSizePixel = 0}, panel)
-corner(status, 12)
-local dot = create("Frame", {Position = UDim2.fromOffset(15, 18), Size = UDim2.fromOffset(8, 8), BackgroundColor3 = accent, BorderSizePixel = 0}, status)
-corner(dot, 4)
-label(status, "Готов к настройке", UDim2.fromOffset(32, 0), UDim2.new(1, -44, 1, 0), ink, Enum.Font.GothamBold, 10)
-
--- Drag using the header, with mouse or touch.
+local cameraConnection
+if camera then cameraConnection = camera:GetPropertyChangedSignal("ViewportSize"):Connect(fit) end
+local stars = {
+    {0.09,0.24,2}, {0.19,0.40,1}, {0.32,0.23,2}, {0.48,0.38,1},
+    {0.66,0.22,2}, {0.84,0.35,1}, {0.93,0.17,2}, {0.12,0.70,1},
+    {0.28,0.83,2}, {0.43,0.63,1}, {0.59,0.79,2}, {0.73,0.59,1},
+    {0.89,0.80,2}, {0.96,0.64,1},
+}
+for _, star in ipairs(stars) do
+    local dot = make("Frame", {Position = UDim2.fromScale(star[1], star[2]), Size = UDim2.fromOffset(star[3], star[3]), BackgroundColor3 = Color3.fromRGB(207, 208, 245), BackgroundTransparency = 0.3, BorderSizePixel = 0, ZIndex = 1}, panel)
+    round(dot, 4)
+end
+local header = make("Frame", {BackgroundTransparency = 1, Size = UDim2.new(1, 0, 0, 62), Active = true, ZIndex = 2}, panel)
+make("TextLabel", {BackgroundTransparency = 1, Position = UDim2.fromOffset(24, 0), Size = UDim2.new(1, -90, 1, 0), Text = "BssFarmer", TextColor3 = Color3.fromRGB(242, 241, 250), Font = Enum.Font.GothamBold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2}, header)
+local close = make("TextButton", {Position = UDim2.new(1, -50, 0, 16), Size = UDim2.fromOffset(30, 30), BackgroundColor3 = Color3.fromRGB(44, 44, 63), BorderSizePixel = 0, Text = "×", TextColor3 = Color3.fromRGB(240, 239, 250), Font = Enum.Font.GothamBold, TextSize = 16, ZIndex = 3}, header)
+round(close, 10)
+close.MouseButton1Click:Connect(function()
+    if cameraConnection then cameraConnection:Disconnect() end
+    gui:Destroy()
+end)
+make("Frame", {Position = UDim2.fromOffset(24, 61), Size = UDim2.new(1, -48, 0, 1), BackgroundColor3 = Color3.fromRGB(66, 65, 88), BackgroundTransparency = 0.3, BorderSizePixel = 0, ZIndex = 2}, panel)
 local dragging, dragStart, startPosition = false, nil, nil
 header.InputBegan:Connect(function(input)
     if input.UserInputType == Enum.UserInputType.MouseButton1 or input.UserInputType == Enum.UserInputType.Touch then
@@ -83,10 +73,11 @@ header.InputBegan:Connect(function(input)
         end)
     end
 end)
-UserInputService.InputChanged:Connect(function(input)
+local moveConnection
+moveConnection = UserInputService.InputChanged:Connect(function(input)
+    if not gui.Parent then moveConnection:Disconnect(); return end
     if dragging and (input.UserInputType == Enum.UserInputType.MouseMovement or input.UserInputType == Enum.UserInputType.Touch) then
         local delta = input.Position - dragStart
         panel.Position = UDim2.new(startPosition.X.Scale, startPosition.X.Offset + delta.X, startPosition.Y.Scale, startPosition.Y.Offset + delta.Y)
     end
 end)
-
