@@ -64,10 +64,23 @@ local header = make("Frame", {BackgroundTransparency = 1, Size = UDim2.new(1, 0,
 make("TextLabel", {BackgroundTransparency = 1, Position = UDim2.fromOffset(24, 0), Size = UDim2.new(1, -90, 1, 0), Text = "BssFarmer", TextColor3 = Color3.fromRGB(242, 241, 250), Font = Enum.Font.GothamBold, TextSize = 14, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 2}, header)
 local close = make("TextButton", {Position = UDim2.new(1, -50, 0, 16), Size = UDim2.fromOffset(30, 30), BackgroundColor3 = Color3.fromRGB(44, 44, 63), BorderSizePixel = 0, Text = "×", TextColor3 = Color3.fromRGB(240, 239, 250), Font = Enum.Font.GothamBold, TextSize = 16, ZIndex = 3}, header)
 round(close, 10)
-close.MouseButton1Click:Connect(function()
-    if cameraConnection then cameraConnection:Disconnect() end
-    gui:Destroy()
-end)
+local launcher = make("TextButton", {Name = "Launcher", Position = UDim2.fromOffset(16, 160), Size = UDim2.fromOffset(44, 44), BackgroundColor3 = Color3.fromRGB(28, 39, 69), BorderSizePixel = 0, Text = "", Visible = false, AutoButtonColor = false, ZIndex = 10}, gui)
+round(launcher, 12)
+make("UIStroke", {Color = Color3.fromRGB(109, 143, 211), Transparency = 0.3, Thickness = 1}, launcher)
+local points = {}
+for i = 0, 9 do
+    local angle = -math.pi / 2 + i * math.pi / 5
+    local radius = i % 2 == 0 and 12 or 5.5
+    points[i + 1] = Vector2.new(22 + math.cos(angle) * radius, 22 + math.sin(angle) * radius)
+end
+for i = 1, 10 do
+    local a, b = points[i], points[i % 10 + 1]
+    local delta = b - a
+    local edge = make("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset((a.X + b.X) / 2, (a.Y + b.Y) / 2), Size = UDim2.fromOffset(delta.Magnitude, 2), Rotation = math.deg(math.atan2(delta.Y, delta.X)), BackgroundColor3 = Color3.fromRGB(255, 225, 145), BorderSizePixel = 0, ZIndex = 11}, launcher)
+    round(edge, 2)
+end
+launcher.MouseButton1Click:Connect(function() panel.Visible = true; launcher.Visible = false end)
+close.MouseButton1Click:Connect(function() panel.Visible = false; launcher.Visible = true end)
 local sidebar = make("Frame", {Name = "Sidebar", Position = UDim2.fromOffset(8, 8), Size = UDim2.new(0, 137, 1, -16), BackgroundColor3 = Color3.fromRGB(9, 15, 31), BackgroundTransparency = 0.12, BorderSizePixel = 0, ZIndex = 1}, panel)
 round(sidebar, 18)
 local content = make("Frame", {Name = "Content", Position = UDim2.fromOffset(153, 8), Size = UDim2.new(1, -161, 1, -16), BackgroundColor3 = Color3.fromRGB(28, 37, 60), BackgroundTransparency = 0.28, BorderSizePixel = 0, ZIndex = 1}, panel)
@@ -187,6 +200,7 @@ moveConnection = UserInputService.InputChanged:Connect(function(input)
         panel.Position = UDim2.new(startPosition.X.Scale, startPosition.X.Offset + delta.X, startPosition.Y.Scale, startPosition.Y.Offset + delta.Y)
     end
 end)
+
 
 
 
