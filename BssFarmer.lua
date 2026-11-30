@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local PathfindingService = game:GetService("PathfindingService")
+local RunService = game:GetService("RunService")
 local VirtualInputManager = game:GetService("VirtualInputManager")
 local player = Players.LocalPlayer
 if not player then return end
@@ -294,9 +295,10 @@ task.spawn(function()
                 end
                 if humanoid.WalkSpeed < target then humanoid.WalkSpeed = target end
             end
-            if current.fly then
-                humanoid:ChangeState(Enum.HumanoidStateType.Jumping)
-                humanoid.Jump = true
+            -- Fly is deliberately not implemented as repeated jumping: that was the
+            -- source of the stutter. Atlas uses tween movement for reliable travel.
+            if current.fly and humanoid:GetState() == Enum.HumanoidStateType.Jumping then
+                humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
             end
         end
         task.wait(0.1)
@@ -577,8 +579,8 @@ task.spawn(function()
                         humanoid:MoveTo(waypoint.Position)
                         local started = os.clock()
                         repeat
-                            task.wait(0.12)
-                            if os.clock()-started > 4 and (Vector3.new(root.Position.X, 0, root.Position.Z)-Vector3.new(waypoint.Position.X, 0, waypoint.Position.Z)).Magnitude >= 4 then
+                            RunService.Heartbeat:Wait()
+                            if os.clock()-started > 2 and (Vector3.new(root.Position.X, 0, root.Position.Z)-Vector3.new(waypoint.Position.X, 0, waypoint.Position.Z)).Magnitude >= 4 then
                                 humanoid:MoveTo(waypoint.Position)
                                 started = os.clock()
                             end
@@ -601,8 +603,8 @@ task.spawn(function()
                     humanoid:MoveTo(waypoint.Position)
                     local started = os.clock()
                     repeat
-                        task.wait(0.12)
-                        if os.clock() - started > 3 and (root.Position - waypoint.Position).Magnitude >= 4 then
+                        RunService.Heartbeat:Wait()
+                        if os.clock() - started > 2 and (root.Position - waypoint.Position).Magnitude >= 4 then
                             humanoid:MoveTo(waypoint.Position)
                             started = os.clock()
                         end
