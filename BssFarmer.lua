@@ -3,6 +3,7 @@ local Players = game:GetService("Players")
 local UserInputService = game:GetService("UserInputService")
 local TweenService = game:GetService("TweenService")
 local PathfindingService = game:GetService("PathfindingService")
+local VirtualInputManager = game:GetService("VirtualInputManager")
 local player = Players.LocalPlayer
 if not player then return end
 local parent = player:WaitForChild("PlayerGui")
@@ -316,6 +317,40 @@ task.spawn(function()
                 local root = character and character:FindFirstChild("HumanoidRootPart")
                 local humanoid = character and character:FindFirstChildOfClass("Humanoid")
                 if not (zone and root and humanoid) then return end
+                -- Atlas claims an unowned hive before starting the farm.
+                local owned = player:FindFirstChild("Honeycomb")
+                if not owned or not owned.Value then
+                    local honeycombs = workspace:FindFirstChild("Honeycombs")
+                    if honeycombs then
+                        for i = 6, 1, -1 do
+                            local hive = honeycombs:FindFirstChild("Hive" .. i)
+                            local owner = hive and hive:FindFirstChild("Owner")
+                            local arrow = hive and hive:FindFirstChild("patharrow")
+                            local base = arrow and arrow:FindFirstChild("Base")
+                            if owner and not owner.Value and base and base:IsA("BasePart") then
+                                local target = base.Position
+                                if (root.Position-target).Magnitude > 8 then
+                                    humanoid:MoveTo(target)
+                                    local started = os.clock()
+                                    repeat task.wait(0.15) until not current.autofarm or player:FindFirstChild("Honeycomb") or (root.Position-target).Magnitude < 8 or os.clock()-started > 6
+                                end
+                                if (root.Position-target).Magnitude < 12 and current.autofarm then
+                                    local screen = player.PlayerGui:FindFirstChild("ScreenGui")
+                                    local prompt = screen and screen:FindFirstChild("ActivateButton")
+                                    local promptText = prompt and prompt:FindFirstChild("TextBox")
+                                    if promptText and promptText.Text == "Claim Hive" then
+                                        VirtualInputManager:SendKeyEvent(true, Enum.KeyCode.E, false, game)
+                                        task.wait(0.1)
+                                        VirtualInputManager:SendKeyEvent(false, Enum.KeyCode.E, false, game)
+                                        task.wait(1)
+                                    end
+                                end
+                                break
+                            end
+                        end
+                    end
+                    return
+                end
                 local collectibles = workspace:FindFirstChild("Collectibles")
                 local target, best = nil, math.huge
                 if collectibles then
@@ -338,8 +373,14 @@ task.spawn(function()
                 end
                 local fieldName = current.field
                 local path = PathfindingService:CreatePath({AgentRadius = 2, AgentHeight = 5, AgentCanJump = true, WaypointSpacing = 4})
-                local ok = pcall(function() path:ComputeAsync(root.Position, zone.Position) end)
-                if not ok or path.Status ~= Enum.PathStatus.Success then return end
+                local goal = Vector3.new(zone.Position.X, zone.Position.Y + math.max(zone.Size.Y / 2, 1) + 2, zone.Position.Z)
+                local ok = pcall(function() path:ComputeAsync(root.Position, goal) end)
+                if not ok or path.Status ~= Enum.PathStatus.Success then
+                    humanoid:MoveTo(goal)
+                    humanoid.Jump = true
+                    task.wait(1.5)
+                    return
+                end
                 for _, waypoint in ipairs(path:GetWaypoints()) do
                     if placingSprinklers or not farmRunning or not gui.Parent or not current.autofarm or current.field ~= fieldName or player.Character ~= character then break end
                     if waypoint.Action == Enum.PathWaypointAction.Jump then humanoid.Jump = true end
