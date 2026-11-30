@@ -101,6 +101,19 @@ end
 local function action(parentObject, text, pos)
     local button = make("TextButton", {Position = pos, Size = UDim2.fromOffset(29, 29), BackgroundColor3 = Color3.fromRGB(51, 68, 98), BackgroundTransparency = 0.4, BorderSizePixel = 0, Text = text, TextColor3 = Color3.fromRGB(230, 237, 255), Font = Enum.Font.GothamBold, TextSize = 17, AutoButtonColor = false, ZIndex = 5}, parentObject)
     round(button, 8)
+    if text == "↻" then
+        button.Text = ""
+        local icon = make("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromScale(0.5, 0.5), Size = UDim2.fromOffset(17, 17), BackgroundTransparency = 1, ZIndex = 6}, button)
+        for _, angle in ipairs({210, 240, 270, 300, 30, 60, 90, 120}) do
+            local rad = math.rad(angle)
+            local line = make("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(8.5 + math.cos(rad) * 5.4, 8.5 + math.sin(rad) * 5.4), Size = UDim2.fromOffset(3.8, 1.4), Rotation = angle + 90, BackgroundColor3 = Color3.fromRGB(230, 237, 255), BorderSizePixel = 0, ZIndex = 6}, icon)
+            round(line, 1)
+        end
+        for _, part in ipairs({{13.2, 4.0, 35}, {13.2, 4.0, 125}, {3.8, 13.0, 35}, {3.8, 13.0, 125}}) do
+            local line = make("Frame", {AnchorPoint = Vector2.new(0.5, 0.5), Position = UDim2.fromOffset(part[1], part[2]), Size = UDim2.fromOffset(4, 1.5), Rotation = part[3], BackgroundColor3 = Color3.fromRGB(230, 237, 255), BorderSizePixel = 0, ZIndex = 6}, icon)
+            round(line, 1)
+        end
+    end
     button.MouseEnter:Connect(function() animate(button, {BackgroundTransparency = 0.1}) end)
     button.MouseLeave:Connect(function() animate(button, {BackgroundTransparency = 0.4}) end)
     return button
@@ -108,9 +121,10 @@ end
 local page = make("Frame", {Name = "ConfigPage", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 3}, content)
 local reset = action(page, "↻", UDim2.new(1, -114, 0, 16))
 local add = action(page, "+", UDim2.new(1, -78, 0, 16))
-local nameInput = make("TextBox", {Position = UDim2.fromOffset(20, 61), Size = UDim2.new(1, -40, 0, 34), BackgroundColor3 = Color3.fromRGB(18, 28, 49), BackgroundTransparency = 0.18, BorderSizePixel = 0, Text = "", PlaceholderText = "Название конфига", PlaceholderColor3 = Color3.fromRGB(141, 157, 184), TextColor3 = Color3.fromRGB(240, 245, 255), Font = Enum.Font.Gotham, TextSize = 12, ClearTextOnFocus = false, ZIndex = 4}, page)
+local nameInput = make("TextBox", {Position = UDim2.fromOffset(20, 61), Size = UDim2.new(1, -40, 0, 34), BackgroundColor3 = Color3.fromRGB(18, 28, 49), BackgroundTransparency = 0.18, BorderSizePixel = 0, Text = "", PlaceholderText = "Название конфига", PlaceholderColor3 = Color3.fromRGB(141, 157, 184), TextColor3 = Color3.fromRGB(240, 245, 255), Font = Enum.Font.GothamBold, TextSize = 12, ClearTextOnFocus = false, ZIndex = 4}, page)
 round(nameInput, 8)
-local status = make("TextLabel", {Position = UDim2.new(0, 20, 1, -31), Size = UDim2.new(1, -40, 0, 22), BackgroundTransparency = 1, Text = canSave and "" or "Сохранение недоступно: executor не поддерживает файлы", TextColor3 = Color3.fromRGB(164, 183, 210), Font = Enum.Font.Gotham, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 4}, page)
+local status = make("TextLabel", {Position = UDim2.new(0, 20, 1, -31), Size = UDim2.new(1, -40, 0, 22), BackgroundTransparency = 1, Text = canSave and "" or "Сохранение недоступно: executor не поддерживает файлы", TextColor3 = Color3.fromRGB(164, 183, 210), Font = Enum.Font.GothamBold, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 4}, page)
+status.Visible = false
 local list = make("ScrollingFrame", {Position = UDim2.fromOffset(20, 106), Size = UDim2.new(1, -40, 1, -145), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ZIndex = 3}, page)
 make("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, list)
 local function copy(value)
@@ -173,6 +187,9 @@ moveConnection = UserInputService.InputChanged:Connect(function(input)
         panel.Position = UDim2.new(startPosition.X.Scale, startPosition.X.Offset + delta.X, startPosition.Y.Scale, startPosition.Y.Offset + delta.Y)
     end
 end)
+
+
+
 
 
 
