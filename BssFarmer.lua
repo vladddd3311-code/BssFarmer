@@ -576,8 +576,13 @@ task.spawn(function()
                         if waypoint.Label == "Jump" or waypoint.Label == "Jump1" then humanoid.Jump = true end
                         humanoid:MoveTo(waypoint.Position)
                         local started = os.clock()
-                        repeat task.wait(0.12) until not farmRunning or not current.autofarm or current.field ~= fieldName or player.Character ~= character or (Vector3.new(root.Position.X, 0, root.Position.Z)-Vector3.new(waypoint.Position.X, 0, waypoint.Position.Z)).Magnitude < 4 or os.clock()-started > 4
-                        if os.clock()-started > 4 then break end
+                        repeat
+                            task.wait(0.12)
+                            if os.clock()-started > 4 and (Vector3.new(root.Position.X, 0, root.Position.Z)-Vector3.new(waypoint.Position.X, 0, waypoint.Position.Z)).Magnitude >= 4 then
+                                humanoid:MoveTo(waypoint.Position)
+                                started = os.clock()
+                            end
+                        until not farmRunning or not current.autofarm or current.field ~= fieldName or player.Character ~= character or (Vector3.new(root.Position.X, 0, root.Position.Z)-Vector3.new(waypoint.Position.X, 0, waypoint.Position.Z)).Magnitude < 4
                     end
                     return
                 end
@@ -597,8 +602,11 @@ task.spawn(function()
                     local started = os.clock()
                     repeat
                         task.wait(0.12)
-                    until not farmRunning or not current.autofarm or current.field ~= fieldName or player.Character ~= character or (root.Position - waypoint.Position).Magnitude < 4 or os.clock() - started > 3
-                    if (root.Position - waypoint.Position).Magnitude >= 4 then break end
+                        if os.clock() - started > 3 and (root.Position - waypoint.Position).Magnitude >= 4 then
+                            humanoid:MoveTo(waypoint.Position)
+                            started = os.clock()
+                        end
+                    until not farmRunning or not current.autofarm or current.field ~= fieldName or player.Character ~= character or (root.Position - waypoint.Position).Magnitude < 4
                 end
             end)
         end
