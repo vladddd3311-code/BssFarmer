@@ -81,16 +81,80 @@ local function makeTab(name, position)
 end
 local farmTab = makeTab("Farm", UDim2.fromOffset(8, 60))
 local configTab = makeTab("Config", UDim2.new(0, 8, 1, -46))
+local HttpService = game:GetService("HttpService")
+local saved, current = {}, {}
+local fileName = "BssFarmer_configs.json"
+local canSave = type(readfile) == "function" and type(writefile) == "function"
+if canSave then
+    pcall(function()
+        local decoded = HttpService:JSONDecode(readfile(fileName))
+        if type(decoded) == "table" then saved = decoded end
+    end)
+end
+local function persist()
+    if not canSave then return false end
+    return pcall(function() writefile(fileName, HttpService:JSONEncode(saved)) end)
+end
+local function animate(object, properties)
+    TweenService:Create(object, TweenInfo.new(0.18, Enum.EasingStyle.Quad, Enum.EasingDirection.Out), properties):Play()
+end
+local function action(parentObject, text, pos)
+    local button = make("TextButton", {Position = pos, Size = UDim2.fromOffset(29, 29), BackgroundColor3 = Color3.fromRGB(51, 68, 98), BackgroundTransparency = 0.4, BorderSizePixel = 0, Text = text, TextColor3 = Color3.fromRGB(230, 237, 255), Font = Enum.Font.GothamBold, TextSize = 17, AutoButtonColor = false, ZIndex = 5}, parentObject)
+    round(button, 8)
+    button.MouseEnter:Connect(function() animate(button, {BackgroundTransparency = 0.1}) end)
+    button.MouseLeave:Connect(function() animate(button, {BackgroundTransparency = 0.4}) end)
+    return button
+end
+local page = make("Frame", {Name = "ConfigPage", BackgroundTransparency = 1, Size = UDim2.fromScale(1, 1), Visible = false, ZIndex = 3}, content)
+local reset = action(page, "↻", UDim2.new(1, -114, 0, 16))
+local add = action(page, "+", UDim2.new(1, -78, 0, 16))
+local nameInput = make("TextBox", {Position = UDim2.fromOffset(20, 61), Size = UDim2.new(1, -40, 0, 34), BackgroundColor3 = Color3.fromRGB(18, 28, 49), BackgroundTransparency = 0.18, BorderSizePixel = 0, Text = "", PlaceholderText = "Название конфига", PlaceholderColor3 = Color3.fromRGB(141, 157, 184), TextColor3 = Color3.fromRGB(240, 245, 255), Font = Enum.Font.Gotham, TextSize = 12, ClearTextOnFocus = false, ZIndex = 4}, page)
+round(nameInput, 8)
+local status = make("TextLabel", {Position = UDim2.new(0, 20, 1, -31), Size = UDim2.new(1, -40, 0, 22), BackgroundTransparency = 1, Text = canSave and "" or "Сохранение недоступно: executor не поддерживает файлы", TextColor3 = Color3.fromRGB(164, 183, 210), Font = Enum.Font.Gotham, TextSize = 10, TextXAlignment = Enum.TextXAlignment.Left, ZIndex = 4}, page)
+local list = make("ScrollingFrame", {Position = UDim2.fromOffset(20, 106), Size = UDim2.new(1, -40, 1, -145), BackgroundTransparency = 1, BorderSizePixel = 0, ScrollBarThickness = 3, CanvasSize = UDim2.new(), AutomaticCanvasSize = Enum.AutomaticSize.Y, ZIndex = 3}, page)
+make("UIListLayout", {Padding = UDim.new(0, 6), SortOrder = Enum.SortOrder.LayoutOrder}, list)
+local function copy(value)
+    return HttpService:JSONDecode(HttpService:JSONEncode(value))
+end
+local render
+render = function()
+    for _, child in ipairs(list:GetChildren()) do if child:IsA("Frame") then child:Destroy() end end
+    local names = {}
+    for name, value in pairs(saved) do if type(name) == "string" and type(value) == "table" then table.insert(names, name) end end
+    table.sort(names)
+    for _, name in ipairs(names) do
+        local row = make("Frame", {Size = UDim2.new(1, -5, 0, 38), BackgroundColor3 = Color3.fromRGB(23, 34, 57), BackgroundTransparency = 0.12, BorderSizePixel = 0, ZIndex = 4}, list)
+        round(row, 8)
+        local loadButton = make("TextButton", {Position = UDim2.fromOffset(10, 0), Size = UDim2.new(1, -90, 1, 0), BackgroundTransparency = 1, Text = name, TextColor3 = Color3.fromRGB(226, 235, 250), TextXAlignment = Enum.TextXAlignment.Left, Font = Enum.Font.GothamBold, TextSize = 11, ZIndex = 5}, row)
+        loadButton.MouseButton1Click:Connect(function() current = copy(saved[name]); status.Text = "Загружено: " .. name end)
+        local overwrite = action(row, "↻", UDim2.new(1, -70, 0, 4))
+        local remove = action(row, "🗑", UDim2.new(1, -35, 0, 4))
+        overwrite.MouseButton1Click:Connect(function() saved[name] = copy(current); status.Text = persist() and "Перезаписано: " .. name or "Не удалось сохранить"; animate(row, {BackgroundTransparency = 0.4}); task.delay(0.2, function() if row.Parent then animate(row, {BackgroundTransparency = 0.12}) end end) end)
+        remove.MouseButton1Click:Connect(function() saved[name] = nil; status.Text = persist() and "Удалено: " .. name or "Не удалось сохранить"; row:Destroy() end)
+    end
+end
+reset.MouseButton1Click:Connect(function() current = {}; status.Text = "Текущие настройки сброшены"; animate(reset, {Rotation = reset.Rotation + 180}) end)
+add.MouseButton1Click:Connect(function()
+    local name = nameInput.Text:match("^%s*(.-)%s*$")
+    if name == "" then status.Text = "Введи название конфига"; nameInput:CaptureFocus(); return end
+    if saved[name] then status.Text = "Такой конфиг уже есть"; return end
+    saved[name] = copy(current)
+    status.Text = persist() and "Сохранено: " .. name or "Только в памяти: сохранение недоступно"
+    nameInput.Text = ""; render()
+end)
 local function selectTab(name)
     title.Text = name
+    page.Visible = name == "Config"
     for _, button in ipairs({farmTab, configTab}) do
         local active = button.Name == name
-        button.BackgroundTransparency = active and 0.3 or 1
-        button.TextColor3 = active and Color3.fromRGB(243, 247, 255) or Color3.fromRGB(170, 184, 211)
+        animate(button, {BackgroundTransparency = active and 0.3 or 1, TextColor3 = active and Color3.fromRGB(243, 247, 255) or Color3.fromRGB(170, 184, 211)})
     end
+    title.TextTransparency = 1
+    animate(title, {TextTransparency = 0})
 end
 farmTab.MouseButton1Click:Connect(function() selectTab("Farm") end)
 configTab.MouseButton1Click:Connect(function() selectTab("Config") end)
+render()
 selectTab("Farm")
 local dragging, dragStart, startPosition = false, nil, nil
 header.InputBegan:Connect(function(input)
@@ -109,6 +173,7 @@ moveConnection = UserInputService.InputChanged:Connect(function(input)
         panel.Position = UDim2.new(startPosition.X.Scale, startPosition.X.Offset + delta.X, startPosition.Y.Scale, startPosition.Y.Offset + delta.Y)
     end
 end)
+
 
 
 
