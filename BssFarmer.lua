@@ -2662,16 +2662,34 @@ do
 				task.defer(function()
 					if not row:IsA("GuiObject") or not row.Parent then return end
 					if row:IsA("TextLabel") then
-						row.TextSize=10
+						row.TextSize=11
 						row.TextWrapped=true
 						row.TextXAlignment=Enum.TextXAlignment.Left
+						row.TextYAlignment=Enum.TextYAlignment.Center
 						row.Size=UDim2.new(1,-8,0,30)
+						row.AutomaticSize=Enum.AutomaticSize.Y
+						local padding=row:FindFirstChildOfClass("UIPadding") or Instance.new("UIPadding",row)
+						padding.PaddingLeft=UDim.new(0,8); padding.PaddingRight=UDim.new(0,8)
+						padding.PaddingTop=UDim.new(0,6); padding.PaddingBottom=UDim.new(0,6)
+						row:GetPropertyChangedSignal("AbsoluteSize"):Connect(function() if row.Parent then folderApi.Refresh() end end)
 					end
 					if row.Name=="Dropdown" then
 						for _,obj in ipairs(row:GetDescendants()) do
 							if obj:IsA("TextButton") or obj:IsA("TextLabel") then
 								obj.TextSize=10; obj.TextTruncate=Enum.TextTruncate.AtEnd
 							end
+						end
+						local button=row:FindFirstChild("TextButton")
+						if button then
+							local caption=Instance.new("TextLabel")
+							caption.Name="ClippedCaption"; caption.BackgroundTransparency=1
+							caption.Position=UDim2.fromOffset(8,0); caption.Size=UDim2.new(1,-34,1,0)
+							caption.Font=button.Font; caption.TextSize=10; caption.TextXAlignment=Enum.TextXAlignment.Left
+							caption.TextTruncate=Enum.TextTruncate.AtEnd; caption.TextColor3=button.TextColor3
+							caption.ZIndex=button.ZIndex+1; caption.Parent=button
+							local function updateCaption() caption.Text=button.Text:gsub("^%s+",""); caption.TextColor3=button.TextColor3 end
+							button.TextTransparency=1; button:GetPropertyChangedSignal("Text"):Connect(updateCaption)
+							button:GetPropertyChangedSignal("TextColor3"):Connect(updateCaption); updateCaption()
 						end
 					end
 					if row.Name=="Dropdown" or row.Name=="TextBox" then
@@ -2685,11 +2703,12 @@ do
 					local corner=row:FindFirstChildOfClass("UICorner") or Instance.new("UICorner",row)
 					corner.CornerRadius=UDim.new(0,8)
 					local switch=row:FindFirstChild("Switch")
-					if switch and folderName~="Movement" then
+					if switch then
 						row.Size=UDim2.new(1,-8,0,30)
 						local label=switch:FindFirstChild("Title")
 						if label then label.Parent=row; label.Position=UDim2.fromOffset(8,0); label.Size=UDim2.new(1,-56,1,0); label.TextSize=11; label.TextSize=10; label.TextWrapped=true end
 						switch.Position=UDim2.new(1,-46,0,6); switch.Size=UDim2.fromOffset(34,18)
+						switch.BackgroundTransparency=0
 						local capsule=switch:FindFirstChildOfClass("UICorner") or Instance.new("UICorner",switch); capsule.CornerRadius=UDim.new(1,0)
 						local knob=Instance.new("Frame"); knob.Size=UDim2.fromOffset(12,12); knob.BackgroundColor3=Color3.fromRGB(241,245,255); knob.BorderSizePixel=0; knob.Parent=switch
 						local circle=Instance.new("UICorner",knob); circle.CornerRadius=UDim.new(1,0)
@@ -3765,7 +3784,8 @@ do
 								if child.ClassName ~= "UICorner" then
 									if child.Visible then
 										if child.Name ~= "Dropdown" then
-											measuredHeight += child.Size.Y.Offset + 4
+											local height = child.AutomaticSize == Enum.AutomaticSize.Y and child.AbsoluteSize.Y or child.Size.Y.Offset
+											measuredHeight += height + 4
 										else
 											measuredHeight += 24
 										end
@@ -5154,6 +5174,8 @@ do
 		local function color(a) return Color3.new(a[1],a[2],a[3]) end
 		local function paint(obj)
 			if protected[obj] then return end
+			-- Switch colors indicate state and must not be overwritten by the theme.
+			if obj:IsA("TextButton") and obj.Name=="Switch" then return end
 			if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then obj.TextColor3=color(theme.text) end
 			if obj:IsA("GuiObject") and obj.BackgroundTransparency<1 then
 				local original=base[obj] or obj.BackgroundColor3; base[obj]=original
@@ -5170,23 +5192,66 @@ do
 		end
 		local image=create("ImageLabel",{Name="CustomThemeBackground",BackgroundTransparency=1,Size=UDim2.fromScale(1,1),ZIndex=0,ScaleType=Enum.ScaleType.Crop,ImageTransparency=1},window)
 		local background=controls.theme.AddFolder("Background")
+		local selectedName
 		local function updateImage(path)
 			local asset=path
 			if path~="" and not path:match("^rbxassetid://%d+$") then
-				if not path:lower():match("%.png$") or not isfile or not isfile(path) then return end
+				if not path:lower():match("%.png$") or not isfile or not isfile(path) then return false end
 				local custom=getcustomasset or getsynasset
-				if not custom then return end
-				local ok,result=pcall(custom,path); if not ok then return end; asset=result
+				if not custom then return false end
+				local ok,result=pcall(custom,path); if not ok then return false end; asset=result
 			end
-			image.Image=asset; image.ImageTransparency=1-(theme.opacity or 0.4); theme.png=path; persist()
+			image.Image=asset; image.ImageTransparency=1-(theme.opacity or 0.4); theme.png=path
+			if selectedName then selectedName.Text=path=="" and "No image selected" or (path:match("[^/\\]+$") or path) end
+			persist(); return true
 		end
 		local addRow=create("Frame",{Size=UDim2.new(1,-8,0,32),BackgroundTransparency=1},background.Container)
+		selectedName=create("TextLabel",{Position=UDim2.fromOffset(8,0),Size=UDim2.new(1,-76,1,0),Text="No image selected",TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd,BackgroundTransparency=1,Font=Enum.Font.Gotham,TextSize=10,TextColor3=Color3.fromRGB(205,215,234)},addRow)
+		local removePNG=create("TextButton",{Size=UDim2.fromOffset(29,29),Position=UDim2.new(1,-63,0,1),Text="✕",Font=Enum.Font.GothamBold,TextSize=14,TextColor3=Color3.fromRGB(240,164,174),BackgroundColor3=Color3.fromRGB(50,34,49),BorderSizePixel=0},addRow)
+		create("UICorner",{CornerRadius=UDim.new(0,8)},removePNG)
+		removePNG.Text=""
+		create("Frame",{Position=UDim2.fromOffset(9,11),Size=UDim2.fromOffset(11,12),BackgroundColor3=Color3.fromRGB(240,164,174),BorderSizePixel=0},removePNG)
+		create("Frame",{Position=UDim2.fromOffset(7,7),Size=UDim2.fromOffset(15,2),BackgroundColor3=Color3.fromRGB(240,164,174),BorderSizePixel=0},removePNG)
+		create("Frame",{Position=UDim2.fromOffset(12,5),Size=UDim2.fromOffset(5,2),BackgroundColor3=Color3.fromRGB(240,164,174),BorderSizePixel=0},removePNG)
 		local addPNG=create("TextButton",{Size=UDim2.fromOffset(29,29),Position=UDim2.new(1,-29,0,1),Text="+",Font=Enum.Font.GothamBold,TextSize=20,TextColor3=Color3.fromRGB(235,241,255),BackgroundColor3=Color3.fromRGB(38,53,83),BorderSizePixel=0},addRow)
 		create("UICorner",{CornerRadius=UDim.new(0,8)},addPNG)
-		local pngInput=create("TextBox",{Size=UDim2.new(1,-8,0,30),Visible=false,Text="",PlaceholderText="PNG path / rbxassetid://",ClearTextOnFocus=false,Font=Enum.Font.GothamBold,TextSize=10,TextColor3=Color3.fromRGB(235,241,255),BackgroundColor3=Color3.fromRGB(18,28,49),BorderSizePixel=0},background.Container)
-		create("UICorner",{CornerRadius=UDim.new(0,8)},pngInput)
-		addPNG.MouseButton1Click:Connect(function() pngInput.Visible=not pngInput.Visible; background.Refresh(); if pngInput.Visible then pngInput:CaptureFocus() end end)
-		pngInput.FocusLost:Connect(function(enter) if enter then updateImage(pngInput.Text); pngInput.Visible=false; background.Refresh() end end)
+		local files=create("ScrollingFrame",{Size=UDim2.new(1,-8,0,112),Visible=false,BackgroundColor3=Color3.fromRGB(18,28,49),BorderSizePixel=0,ScrollBarThickness=3,CanvasSize=UDim2.new(),AutomaticCanvasSize=Enum.AutomaticSize.Y},background.Container)
+		create("UICorner",{CornerRadius=UDim.new(0,8)},files)
+		create("UIListLayout",{Padding=UDim.new(0,2),SortOrder=Enum.SortOrder.LayoutOrder},files)
+		local currentFolder="Backgrounds"
+		local function browse(path)
+			currentFolder=path
+			for _,child in ipairs(files:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
+			local function entry(title,callback)
+				local b=create("TextButton",{Size=UDim2.new(1,-6,0,24),Text="  "..title,TextXAlignment=Enum.TextXAlignment.Left,TextTruncate=Enum.TextTruncate.AtEnd,Font=Enum.Font.Gotham,TextSize=10,TextColor3=Color3.fromRGB(221,229,244),BackgroundColor3=Color3.fromRGB(29,42,66),BorderSizePixel=0},files)
+				create("UICorner",{CornerRadius=UDim.new(0,5)},b); b.MouseButton1Click:Connect(callback)
+			end
+			if path~="Backgrounds" then entry("< Back",function() browse(path:match("^(.*)[/\\][^/\\]+$") or "Backgrounds") end) end
+			if type(listfiles)~="function" then entry("File access unavailable",function() end); return end
+			if path=="Backgrounds" and type(isfolder)=="function" and type(makefolder)=="function" and not isfolder(path) then pcall(makefolder,path) end
+			local ok,items=pcall(listfiles,path)
+			if not ok or type(items)~="table" then entry("Cannot open "..path,function() end); return end
+			table.sort(items)
+			local count=0
+			for _,item in ipairs(items) do
+				local name=item:match("[^/\\]+$") or item
+				local directory=false; if type(isfolder)=="function" then local worked,value=pcall(isfolder,item); directory=worked and value end
+				if directory then count+=1; entry("[Folder] "..name,function() browse(item) end)
+				elseif name:lower():match("%.png$") then count+=1; entry(name,function() if updateImage(item) then files.Visible=false; background.Refresh() else selectedName.Text="Could not load image" end end) end
+			end
+			if count==0 then entry("Place PNG files in "..path,function() end) end
+		end
+		removePNG.MouseButton1Click:Connect(function() updateImage("") end)
+		addPNG.MouseButton1Click:Connect(function()
+			files.Visible=not files.Visible
+			background.Refresh()
+			if files.Visible then
+				task.spawn(function()
+					local ok=pcall(browse,currentFolder)
+					if not ok then selectedName.Text="Cannot read Backgrounds folder" end
+				end)
+			end
+		end)
 		theme.opacity=0.4
 		background.Toggle(true)
 		local function picker(title,key)
