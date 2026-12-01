@@ -2509,8 +2509,13 @@ do
 		local clone = uiParts.tabbutton:Clone()
 		clone.Text = "        " .. tabName
 		clone.Parent = ScrollingFrame
-		if tabName == "RBC" or tabName == "Webhook" then clone.Visible = false end
+		if tabName == "RBC" or tabName == "Webhook" then
+			clone.Parent = nil
+			clone:GetPropertyChangedSignal("Parent"):Connect(function() if clone.Parent then clone.Parent=nil end end)
+		end
 		clone.TabIcon.Image = image
+		clone.TabIcon.Visible = false
+		clone.Text = "   " .. tabName
 		local ScrollingFrame2 = Instance.new("ScrollingFrame")
 		ScrollingFrame2.Name = "Tab"
 		ScrollingFrame2.AutomaticCanvasSize = Enum.AutomaticSize.Y
@@ -2615,16 +2620,16 @@ do
 					corner.CornerRadius=UDim.new(0,8)
 					local switch=row:FindFirstChild("Switch")
 					if switch and folderName~="Movement" then
-						row.Size=UDim2.new(1,-8,0,40)
+						row.Size=UDim2.new(1,-8,0,30)
 						local label=switch:FindFirstChild("Title")
 						if label then label.Parent=row; label.Position=UDim2.fromOffset(12,0); label.Size=UDim2.new(1,-76,1,0); label.TextSize=11 end
-						switch.Position=UDim2.new(1,-56,0,8); switch.Size=UDim2.fromOffset(44,24)
+						switch.Position=UDim2.new(1,-46,0,6); switch.Size=UDim2.fromOffset(34,18)
 						local capsule=switch:FindFirstChildOfClass("UICorner") or Instance.new("UICorner",switch); capsule.CornerRadius=UDim.new(1,0)
-						local knob=Instance.new("Frame"); knob.Size=UDim2.fromOffset(18,18); knob.BackgroundColor3=Color3.fromRGB(241,245,255); knob.BorderSizePixel=0; knob.Parent=switch
+						local knob=Instance.new("Frame"); knob.Size=UDim2.fromOffset(12,12); knob.BackgroundColor3=Color3.fromRGB(241,245,255); knob.BorderSizePixel=0; knob.Parent=switch
 						local circle=Instance.new("UICorner",knob); circle.CornerRadius=UDim.new(1,0)
 						local function update()
 							local on=switch.Text~=""; switch.TextTransparency=1
-							TweenService:Create(knob,TweenInfo.new(0.18),{Position=UDim2.fromOffset(on and 23 or 3,3)}):Play()
+							TweenService:Create(knob,TweenInfo.new(0.18),{Position=UDim2.fromOffset(on and 19 or 3,3)}):Play()
 							TweenService:Create(switch,TweenInfo.new(0.18),{BackgroundColor3=on and Color3.fromRGB(71,130,210) or Color3.fromRGB(60,72,96)}):Play()
 						end
 						switch:GetPropertyChangedSignal("Text"):Connect(update); update()
@@ -2650,6 +2655,11 @@ do
 			end
 
 			textButton.Text = "   " .. folderName
+			textButton.BackgroundTransparency = 1
+			textButton.TextSize = 11
+			textButton.TextColor3 = Color3.fromRGB(161,183,218)
+			textButton.Indicator.Visible = false
+			clone4.Frame.Visible = false
 			clone4.Parent = isDesktop and useRightColumn and clone2 or clone3
 			local removedFolders = { ["Dapper Bear Shop"]=true, ["Nectar Condenser"]=true, ["Auto Moon Amulet"]=true, ["Auto Star Amulet"]=true, Hive=true, Boosters=true, ["Memory Match"]=true, ["Monthly Rewards"]=true }
 			if removedFolders[folderName] then
@@ -66860,16 +66870,16 @@ more accurate dodging]],
 						local rounded=Instance.new("UICorner"); rounded.CornerRadius=UDim.new(0,8); rounded.Parent=row
 						local switch=row:FindFirstChild("Switch")
 						if switch then
-							row.Size=UDim2.new(1,-8,0,40)
+							row.Size=UDim2.new(1,-8,0,30)
 							local label=switch:FindFirstChild("Title")
 							if label then label.Parent=row; label.Position=UDim2.fromOffset(12,0); label.Size=UDim2.new(1,-76,1,0) end
-							switch.Position=UDim2.new(1,-56,0,8); switch.Size=UDim2.fromOffset(44,24)
+							switch.Position=UDim2.new(1,-46,0,6); switch.Size=UDim2.fromOffset(34,18)
 							local capsule=switch:FindFirstChildOfClass("UICorner") or Instance.new("UICorner",switch); capsule.CornerRadius=UDim.new(1,0)
-							local knob=Instance.new("Frame"); knob.Size=UDim2.fromOffset(18,18); knob.BackgroundColor3=Color3.fromRGB(241,245,255); knob.BorderSizePixel=0; knob.Parent=switch
+							local knob=Instance.new("Frame"); knob.Size=UDim2.fromOffset(12,12); knob.BackgroundColor3=Color3.fromRGB(241,245,255); knob.BorderSizePixel=0; knob.Parent=switch
 							local circle=Instance.new("UICorner",knob); circle.CornerRadius=UDim.new(1,0)
 							local function update()
 								local on=switch.Text~=""; switch.TextTransparency=1
-								TweenService:Create(knob,TweenInfo.new(0.18),{Position=UDim2.fromOffset(on and 23 or 3,3)}):Play()
+								TweenService:Create(knob,TweenInfo.new(0.18),{Position=UDim2.fromOffset(on and 19 or 3,3)}):Play()
 								TweenService:Create(switch,TweenInfo.new(0.18),{BackgroundColor3=on and Color3.fromRGB(71,130,210) or Color3.fromRGB(60,72,96)}):Play()
 							end
 							switch:GetPropertyChangedSignal("Text"):Connect(update); update()
