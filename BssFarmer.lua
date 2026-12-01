@@ -2315,7 +2315,8 @@ do
 	end
 
 	local UICorner5 = Instance.new("UICorner")
-	UICorner5.CornerRadius = UDim.new(0, 5)
+	UICorner5.CornerRadius = UDim.new(0, 18)
+	for _,child in ipairs(ImageLabel:GetChildren()) do if child:IsA("UICorner") then child:Destroy() end end
 	UICorner5.Parent = ImageLabel
 
 	do
@@ -2740,6 +2741,10 @@ do
 			end
 
 			textButton.Text = "   " .. folderName
+			clone4.BackgroundColor3=Color3.fromRGB(20,30,48)
+			clone4.BackgroundTransparency=0.25
+			local cardCorner=Instance.new("UICorner",clone4); cardCorner.CornerRadius=UDim.new(0,9)
+			local cardBorder=Instance.new("UIStroke",clone4); cardBorder.Color=Color3.fromRGB(95,125,170); cardBorder.Transparency=0.75; cardBorder.Thickness=1
 			textButton.BackgroundTransparency = 1
 			textButton.TextSize = 11
 			textButton.TextColor3 = Color3.fromRGB(161,183,218)
@@ -3762,7 +3767,7 @@ do
 					v79 = measuredHeight
 				end
 
-				clone4.Frame.Visible = visible2
+				clone4.Frame.Visible = false
 				box.BackgroundTransparency = visible2 and 0.96 or 1
 				box.ClipsDescendants = not visible2
 				v76 = visible2
