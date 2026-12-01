@@ -2724,8 +2724,9 @@ do
 			expand.BackgroundColor3=Color3.fromRGB(31,47,74)
 			expand.BorderSizePixel=0
 			expand.Size=UDim2.fromOffset(22,22)
-			expand.Position=UDim2.new(1,-24,0,0)
-			expand.Parent=textButton
+			expand.AnchorPoint=Vector2.new(1,0)
+			expand.Position=UDim2.new(1,-4,0,0)
+			expand.Parent=clone4
 			local rounded=Instance.new("UICorner",expand); rounded.CornerRadius=UDim.new(0,6)
 			expand.MouseButton1Click:Connect(function() folderApi.Toggle(not v76) end)
 			local removedFolders = { ["Dapper Bear Shop"]=true, ["Nectar Condenser"]=true, ["Auto Moon Amulet"]=true, ["Auto Star Amulet"]=true, Hive=true, Boosters=true, ["Memory Match"]=true, ["Monthly Rewards"]=true }
