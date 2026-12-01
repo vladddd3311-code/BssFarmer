@@ -1641,7 +1641,7 @@ do
 		end
 	end))
 
-	local title = "BSSFARMER"
+	local title = "ATLAS v1.3"
 	local uicolor = _G.uicolor and _G.uicolor or Color3.fromRGB(41, 74, 122)
 	local isDesktop = ScreenGui.AbsoluteSize.X >= 850 and ScreenGui.AbsoluteSize.Y >= 500
 
@@ -2539,7 +2539,7 @@ do
 		local clone = uiParts.tabbutton:Clone()
 		clone.Text = "        " .. tabName
 		clone.Parent = ScrollingFrame
-		if tabName == "RBC" or tabName == "Webhook" then
+		if tabName == "Home" or tabName == "RBC" or tabName == "Webhook" then
 			clone.Parent = nil
 			clone:GetPropertyChangedSignal("Parent"):Connect(function() if clone.Parent then clone.Parent=nil end end)
 		end
@@ -2683,7 +2683,7 @@ do
 					if switch and folderName~="Movement" then
 						row.Size=UDim2.new(1,-8,0,30)
 						local label=switch:FindFirstChild("Title")
-						if label then label.Parent=row; label.Position=UDim2.fromOffset(12,0); label.Size=UDim2.new(1,-76,1,0); label.TextSize=11 end
+						if label then label.Parent=row; label.Position=UDim2.fromOffset(8,0); label.Size=UDim2.new(1,-56,1,0); label.TextSize=11; label.TextSize=10; label.TextWrapped=true end
 						switch.Position=UDim2.new(1,-46,0,6); switch.Size=UDim2.fromOffset(34,18)
 						local capsule=switch:FindFirstChildOfClass("UICorner") or Instance.new("UICorner",switch); capsule.CornerRadius=UDim.new(1,0)
 						local knob=Instance.new("Frame"); knob.Size=UDim2.fromOffset(12,12); knob.BackgroundColor3=Color3.fromRGB(241,245,255); knob.BorderSizePixel=0; knob.Parent=switch
@@ -5125,8 +5125,8 @@ do
 	end
 
 	controls = {
-		home = ui.AddTab("Home", "rbxassetid://10723415903", nil, true),
-		farming = ui.AddTab("Farming", "rbxassetid://10723407389", true),
+		home = ui.AddTab("Home", "rbxassetid://10723415903", nil, false),
+		farming = ui.AddTab("Farming", "rbxassetid://10723407389", true, true),
 		combat = ui.AddTab("Combat", "rbxassetid://10734975692", true),
 		quests = ui.AddTab("Quests", "rbxassetid://10709781824", true),
 		planters = ui.AddTab("Planters", "rbxassetid://10747362748", true),
@@ -7173,8 +7173,8 @@ do
 			error("return", 0)
 		end
 
-		if cfg.vars.tweenspeed > 12 and _G.unlocktween ~= true then
-			cfg.vars.tweenspeed = 12
+		if cfg.vars.tweenspeed > 40 then
+			cfg.vars.tweenspeed = 40
 		elseif cfg.vars.tweenspeed < 1 then
 			cfg.vars.tweenspeed = 1
 		end
@@ -66874,8 +66874,8 @@ more accurate dodging]],
 					cfg.vars.walkspeed = 90
 				end
 
-				if cfg.vars.tweenspeed > 12 and _G.unlocktween ~= true then
-					cfg.vars.tweenspeed = 12
+				if cfg.vars.tweenspeed > 40 then
+					cfg.vars.tweenspeed = 40
 				end
 
 				Movement.AddSwitch("Enable Walk Speed", function(enabled)
@@ -66934,7 +66934,7 @@ more accurate dodging]],
 							threads:Add("Autofarm", autofarmLoop)
 						end
 					end
-				end, 1, _G.unlocktween and 40 or 12, "vars", "tweenspeed", { Left = true })
+				end, 1, 40, "vars", "tweenspeed", { Left = true })
 
 				Movement.Toggle(true, true)
 				dynamicSpeedSwitch.Set(cfg.vars.walkdynamic)
@@ -66949,7 +66949,7 @@ more accurate dodging]],
 						if switch then
 							row.Size=UDim2.new(1,-8,0,30)
 							local label=switch:FindFirstChild("Title")
-							if label then label.Parent=row; label.Position=UDim2.fromOffset(12,0); label.Size=UDim2.new(1,-76,1,0) end
+							if label then label.Parent=row; label.Position=UDim2.fromOffset(8,0); label.Size=UDim2.new(1,-56,1,0); label.TextSize=10; label.TextWrapped=true end
 							switch.Position=UDim2.new(1,-46,0,6); switch.Size=UDim2.fromOffset(34,18)
 							local capsule=switch:FindFirstChildOfClass("UICorner") or Instance.new("UICorner",switch); capsule.CornerRadius=UDim.new(1,0)
 							local knob=Instance.new("Frame"); knob.Size=UDim2.fromOffset(12,12); knob.BackgroundColor3=Color3.fromRGB(241,245,255); knob.BorderSizePixel=0; knob.Parent=switch
