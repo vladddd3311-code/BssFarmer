@@ -5134,10 +5134,85 @@ do
 		rbc = ui.AddTab("RBC", "http://www.roblox.com/asset/?id=113324128574355", true),
 		webhook = ui.AddTab("Webhook", "rbxassetid://10723426722", true),
 		config = ui.AddTab("Config", "rbxassetid://10734950309", true),
+		theme = ui.AddTab("Theme", "rbxassetid://10734950309", true),
 		debug = ui.AddTab("Debug", "rbxassetid://10709782845", true),
 	}
 
 	currentField = nil
+	do
+		local theme={gui={0.12,0.19,0.31},text={0.88,0.93,1},png="",opacity=0.4}
+		pcall(function() local data=HttpService:JSONDecode(readfile("BssFarmer_theme.json")); for k,v in pairs(data) do theme[k]=v end end)
+		local window=ScreenGui:FindFirstChild("Window")
+		local protected=setmetatable({},{__mode="k"})
+		local base=setmetatable({},{__mode="k"})
+		local function persist() pcall(function() writefile("BssFarmer_theme.json",HttpService:JSONEncode(theme)) end) end
+		local function color(a) return Color3.new(a[1],a[2],a[3]) end
+		local function paint(obj)
+			if protected[obj] then return end
+			if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then obj.TextColor3=color(theme.text) end
+			if obj:IsA("GuiObject") and obj.BackgroundTransparency<1 then
+				local original=base[obj] or obj.BackgroundColor3; base[obj]=original
+				local _,_,v=original:ToHSV()
+				if v<0.85 then local h,s,b=color(theme.gui):ToHSV(); obj.BackgroundColor3=Color3.fromHSV(h,s,math.clamp(b*(0.65+v),0,1)) end
+			end
+		end
+		local function apply() for _,obj in ipairs(ScreenGui:GetDescendants()) do paint(obj) end end
+		connections:Add("themeObjects",ScreenGui.DescendantAdded:Connect(function(obj) task.defer(function() if obj.Parent then paint(obj) end end) end))
+		local function create(class,props,parent)
+			local obj=Instance.new(class); protected[obj]=true
+			for k,v in pairs(props) do obj[k]=v end
+			obj.Parent=parent; return obj
+		end
+		local image=create("ImageLabel",{Name="CustomThemeBackground",BackgroundTransparency=1,Size=UDim2.fromScale(1,1),ZIndex=0,ScaleType=Enum.ScaleType.Crop,ImageTransparency=1},window)
+		local background=controls.theme.AddFolder("Background")
+		local function updateImage(path)
+			local asset=path
+			if path~="" and not path:match("^rbxassetid://%d+$") then
+				if not path:lower():match("%.png$") or not isfile or not isfile(path) then return end
+				local custom=getcustomasset or getsynasset
+				if not custom then return end
+				local ok,result=pcall(custom,path); if not ok then return end; asset=result
+			end
+			image.Image=asset; image.ImageTransparency=1-(theme.opacity or 0.4); theme.png=path; persist()
+		end
+		background.AddTextBox("PNG path / rbxassetid://",function(path) updateImage(path) end,theme.png,true,{Size=160})
+		background.AddSlider("Background opacity",function(v) theme.opacity=v; image.ImageTransparency=1-v; persist() end,0,1,theme,"opacity",{Decimal=true,Left=true})
+		background.AddButton("Remove background",function() updateImage("") end,140)
+		background.Toggle(true)
+		local function picker(title,key)
+			local folder=controls.theme.AddFolder(title)
+			local panel=create("Frame",{Size=UDim2.new(1,-8,0,158),BackgroundTransparency=1},folder.Container)
+			local h,s,v=color(theme[key]):ToHSV()
+			local square=create("TextButton",{Text="",AutoButtonColor=false,Position=UDim2.fromOffset(0,0),Size=UDim2.new(1,0,0,112),BackgroundColor3=Color3.fromHSV(h,1,1),BorderSizePixel=0},panel)
+			local white=create("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0},square)
+			create("UIGradient",{Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,0),NumberSequenceKeypoint.new(1,1)})},white)
+			local black=create("Frame",{Size=UDim2.fromScale(1,1),BackgroundColor3=Color3.new(0,0,0),BorderSizePixel=0},square)
+			create("UIGradient",{Rotation=90,Transparency=NumberSequence.new({NumberSequenceKeypoint.new(0,1),NumberSequenceKeypoint.new(1,0)})},black)
+			local mark=create("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Size=UDim2.fromOffset(7,7),BackgroundTransparency=1,Position=UDim2.fromScale(s,1-v)},square)
+			create("UIStroke",{Color=Color3.new(1,1,1),Thickness=2},mark); create("UICorner",{CornerRadius=UDim.new(1,0)},mark)
+			local hue=create("TextButton",{Text="",AutoButtonColor=false,Position=UDim2.fromOffset(0,121),Size=UDim2.new(1,0,0,12),BackgroundColor3=Color3.new(1,1,1),BorderSizePixel=0},panel)
+			local colors={}; for i=0,6 do table.insert(colors,ColorSequenceKeypoint.new(i/6,Color3.fromHSV(i/6,1,1))) end
+			create("UIGradient",{Color=ColorSequence.new(colors)},hue)
+			local hex=create("TextBox",{Position=UDim2.fromOffset(0,138),Size=UDim2.new(1,0,0,20),Font=Enum.Font.GothamBold,TextSize=11,TextColor3=Color3.new(1,1,1),BackgroundColor3=Color3.fromRGB(20,29,46),BorderSizePixel=0,ClearTextOnFocus=false},panel)
+			local function commit()
+				local c=Color3.fromHSV(h,s,v); theme[key]={c.R,c.G,c.B}; hex.Text="#"..c:ToHex(); square.BackgroundColor3=Color3.fromHSV(h,1,1); mark.Position=UDim2.fromScale(s,1-v); apply()
+			end
+			local dragging
+			local function update(pos)
+				if dragging==square then s=math.clamp((pos.X-square.AbsolutePosition.X)/square.AbsoluteSize.X,0,1); v=1-math.clamp((pos.Y-square.AbsolutePosition.Y)/square.AbsoluteSize.Y,0,1)
+				elseif dragging==hue then h=math.clamp((pos.X-hue.AbsolutePosition.X)/hue.AbsoluteSize.X,0,1) end
+				commit()
+			end
+			for _,target in ipairs({square,hue}) do target.InputBegan:Connect(function(input) if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then dragging=target; update(input.Position) end end) end
+			connections:Add("themeDrag"..key,UserInputService.InputChanged:Connect(function(input) if dragging and (input.UserInputType==Enum.UserInputType.MouseMovement or input.UserInputType==Enum.UserInputType.Touch) then update(input.Position) end end))
+			connections:Add("themeEnd"..key,UserInputService.InputEnded:Connect(function(input) if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then if dragging then persist() end; dragging=nil end end))
+			hex.FocusLost:Connect(function() local ok,c=pcall(Color3.fromHex,hex.Text:gsub("#","")); if ok then h,s,v=c:ToHSV(); commit(); persist() end end)
+			commit(); folder.Toggle(true)
+		end
+		picker("GUI color","gui")
+		picker("Text color","text")
+		task.defer(function() apply(); if theme.png~="" then updateImage(theme.png) end end)
+	end
 	position = nil
 	currentFieldName = nil
 	vector = nil
