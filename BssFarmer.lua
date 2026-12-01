@@ -2509,6 +2509,7 @@ do
 		local clone = uiParts.tabbutton:Clone()
 		clone.Text = "        " .. tabName
 		clone.Parent = ScrollingFrame
+		if tabName == "RBC" or tabName == "Webhook" then clone.Visible = false end
 		clone.TabIcon.Image = image
 		local ScrollingFrame2 = Instance.new("ScrollingFrame")
 		ScrollingFrame2.Name = "Tab"
@@ -2605,6 +2606,38 @@ do
 			local box = clone4.Box
 			folderApi.Container = box
 			folderApi.Root = clone4
+			box.ChildAdded:Connect(function(row)
+				task.defer(function()
+					if not row:IsA("GuiObject") or not row.Parent then return end
+					row.BackgroundColor3=Color3.fromRGB(23,34,57)
+					row.BackgroundTransparency=0.12
+					local corner=row:FindFirstChildOfClass("UICorner") or Instance.new("UICorner",row)
+					corner.CornerRadius=UDim.new(0,8)
+					local switch=row:FindFirstChild("Switch")
+					if switch and folderName~="Movement" then
+						row.Size=UDim2.new(1,-8,0,40)
+						local label=switch:FindFirstChild("Title")
+						if label then label.Parent=row; label.Position=UDim2.fromOffset(12,0); label.Size=UDim2.new(1,-76,1,0); label.TextSize=11 end
+						switch.Position=UDim2.new(1,-56,0,8); switch.Size=UDim2.fromOffset(44,24)
+						local capsule=switch:FindFirstChildOfClass("UICorner") or Instance.new("UICorner",switch); capsule.CornerRadius=UDim.new(1,0)
+						local knob=Instance.new("Frame"); knob.Size=UDim2.fromOffset(18,18); knob.BackgroundColor3=Color3.fromRGB(241,245,255); knob.BorderSizePixel=0; knob.Parent=switch
+						local circle=Instance.new("UICorner",knob); circle.CornerRadius=UDim.new(1,0)
+						local function update()
+							local on=switch.Text~=""; switch.TextTransparency=1
+							TweenService:Create(knob,TweenInfo.new(0.18),{Position=UDim2.fromOffset(on and 23 or 3,3)}):Play()
+							TweenService:Create(switch,TweenInfo.new(0.18),{BackgroundColor3=on and Color3.fromRGB(71,130,210) or Color3.fromRGB(60,72,96)}):Play()
+						end
+						switch:GetPropertyChangedSignal("Text"):Connect(update); update()
+					elseif row.Name=="Slider" then
+						row.ClipsDescendants=true
+						row.Title.Size=UDim2.new(1,-60,1,0)
+						row.Title.Position=UDim2.fromOffset(8,0)
+						row.Title.TextXAlignment=Enum.TextXAlignment.Left
+						row.Title.TextSize=11; row.Value.TextSize=11
+					end
+					folderApi.Refresh()
+				end)
+			end)
 
 			if _G.background then
 				clone4.BackgroundColor3 = color_2
@@ -2618,6 +2651,11 @@ do
 
 			textButton.Text = "   " .. folderName
 			clone4.Parent = isDesktop and useRightColumn and clone2 or clone3
+			local removedFolders = { ["Dapper Bear Shop"]=true, ["Nectar Condenser"]=true, ["Auto Moon Amulet"]=true, ["Auto Star Amulet"]=true, Hive=true, Boosters=true, ["Memory Match"]=true, ["Monthly Rewards"]=true }
+			if removedFolders[folderName] then
+				clone4.Visible=false
+				clone4:GetPropertyChangedSignal("Visible"):Connect(function() if clone4.Visible then clone4.Visible=false end end)
+			end
 
 			folderApi.AddHorizontalAlignment = function(n)
 				local H = uiParts.ha:Clone()
@@ -2796,6 +2834,10 @@ do
 				end
 
 				table.insert(fieldClones, { text, clone })
+				if text == "Use Red Cannon" or text == "Use Jump Shortcuts" or text == "Auto Honeystorm" or text == "Do Memory Match" then
+					clone5.Visible=false
+					clone5:GetPropertyChangedSignal("Visible"):Connect(function() if clone5.Visible then clone5.Visible=false end end)
+				end
 				return switchApi
 			end
 
@@ -3288,6 +3330,10 @@ do
 
 				dropdowns[dropdownApi] = true
 				table.insert(fieldClones, { dropdownTitle, clone })
+				if folderName == "Planters" and dropdownTitle == "Method" then
+					clone5.Visible=false
+					clone5:GetPropertyChangedSignal("Visible"):Connect(function() if clone5.Visible then clone5.Visible=false end end)
+				end
 				return dropdownApi
 			end
 
@@ -3336,10 +3382,8 @@ do
 				end)
 
 				sliderApi.Set = function(newValue)
-					local maxWidth = isDesktop and twoColumn and ImageLabel.AbsoluteSize.X * 0.5 - 47 - 5 - 10 - 15
-					maxWidth = maxWidth or ImageLabel.AbsoluteSize.X - 95 - 5 - 10 - 15
 					local clampedValue = math.clamp(tonumber(newValue) or 0, minValue, maxValue)
-					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(0, (clampedValue - minValue) / (maxValue - minValue) * maxWidth, 0, 20) }):Play()
+					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new((clampedValue - minValue) / (maxValue - minValue), 0, 1, 0) }):Play()
 					local text = decimal and math.round(clampedValue * 10) / 10 or math.floor(clampedValue)
 					value.Text = text
 					configTable[configKey] = text
@@ -64035,12 +64079,12 @@ if isfile("atlas-" .. localPlayer.Name .. ".json") then
 end
 
 if not state.config then
-	state.config = "Preset 1"
+	state.config = "Config 1"
 
-	if not isfile("atlas/Preset 1.json") then
+	if not isfile("atlas/Config 1.json") then
 		saveConfig()
 	else
-		local ok, result = pcall(HttpService.JSONDecode, HttpService, readfile("atlas/Preset 1.json"))
+		local ok, result = pcall(HttpService.JSONDecode, HttpService, readfile("atlas/Config 1.json"))
 
 		if not ok then
 			warn(result)
@@ -64058,6 +64102,18 @@ elseif isfile("atlas/bss-current.json") then
 	local ok, data = pcall(HttpService.JSONDecode, HttpService, readfile("atlas/bss-current.json"))
 	if ok and type(data) == "table" then mergeTable(cfg, data) end
 end
+
+cfg.vars.cannon=false
+cfg.vars.jumpshortcuts=false
+cfg.planters.method="Nectar"
+cfg.planters.rewards.enabled=false
+cfg.toys.honeystorm=false
+cfg.boosters.enabled2=false
+cfg.autoquest.memorymatch=false
+for _, groupName in ipairs({"rbc", "webhook", "memorymatch", "amulet", "hive"}) do
+	for key,value in pairs(cfg[groupName] or {}) do if type(value)=="boolean" then cfg[groupName][key]=false end end
+end
+cfg.misc.bqbuy=false
 
 if isfile("atlascache-" .. localPlayer.Name .. ".json") then
 	local ok, result = pcall(HttpService.JSONDecode, HttpService, readfile("atlascache-" .. localPlayer.Name .. ".json"))
@@ -65268,7 +65324,7 @@ which bees and get all 3 targets if
 					planterFolder.AddSlider("Time To Harvest (hours)", nil, 1, 16, planterConfig, "timetoharvest", { Left = true })
 				end
 
-				Nectar = planters.AddFolder("Nectar")
+				Nectar = Planters
 				local nectar = cfg.planters.nectar
 				local nectarControls = {}
 				local applyingPreset = nil
@@ -66881,7 +66937,7 @@ more accurate dodging]],
                         for _,name in ipairs(names) do
                             local row=create("Frame",{Size=UDim2.new(1,0,0,40),BackgroundColor3=Color3.fromRGB(23,34,57),BorderSizePixel=0},box)
                             rounded(row,8); table.insert(rows,row)
-                            local load=button(row,name,UDim2.new(1,-78,1,0)); load.TextSize=11
+                            local load=button(row,name=="Preset 1" and "Config 1" or name,UDim2.new(1,-78,1,0)); load.TextSize=11
                             local overwrite=button(row,"",UDim2.fromOffset(29,29)); overwrite.Position=UDim2.new(1,-68,0,5); arrows(overwrite)
                             local remove=button(row,"",UDim2.fromOffset(29,29)); remove.Position=UDim2.new(1,-34,0,5)
                             create("Frame",{Position=UDim2.fromOffset(9,10),Size=UDim2.fromOffset(11,13),BackgroundTransparency=1,BorderSizePixel=0},remove)
