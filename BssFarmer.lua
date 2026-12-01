@@ -1256,7 +1256,7 @@ end
 
 local function saveConfig(cacheOnly)
 	if not cacheOnly then
-		writefile("atlas/" .. state.config .. ".json", HttpService:JSONEncode(cfg))
+		writefile("atlas/bss-current.json", HttpService:JSONEncode(cfg))
 	else
 		writefile("atlascache-" .. localPlayer.Name .. ".json", HttpService:JSONEncode(cache))
 	end
@@ -2603,6 +2603,8 @@ do
 			local clone4 = uiParts.folder:Clone()
 			local textButton = clone4.TextButton
 			local box = clone4.Box
+			folderApi.Container = box
+			folderApi.Root = clone4
 
 			if _G.background then
 				clone4.BackgroundColor3 = color_2
@@ -64049,6 +64051,14 @@ if not state.config then
 	end
 end
 
+if _G.BssFarmerPendingConfig then
+	mergeTable(cfg, _G.BssFarmerPendingConfig)
+	_G.BssFarmerPendingConfig = nil
+elseif isfile("atlas/bss-current.json") then
+	local ok, data = pcall(HttpService.JSONDecode, HttpService, readfile("atlas/bss-current.json"))
+	if ok and type(data) == "table" then mergeTable(cfg, data) end
+end
+
 if isfile("atlascache-" .. localPlayer.Name .. ".json") then
 	local ok, result = pcall(HttpService.JSONDecode, HttpService, readfile("atlascache-" .. localPlayer.Name .. ".json"))
 
@@ -66640,7 +66650,7 @@ more accurate dodging]],
 			do
 				local config = controls.config
 				local Movement = config.AddFolder("Movement")
-				local Settings = config.AddFolder("Settings", true)
+				local Settings = config.AddFolder("Config", true)
 				local cannonSwitch = nil
 				local jumpSwitch = nil
 				local tweenSpeedSlider = nil
@@ -66783,185 +66793,117 @@ more accurate dodging]],
 					end
 				end, 1, _G.unlocktween and 40 or 12, "vars", "tweenspeed", { Left = true })
 
-				Movement.AddLabel("Speeds above 70 and 8 are not recommended")
-				Movement.AddLabel("If your character is sliding or stuck on ledges change it")
 				Movement.Toggle(true, true)
 				dynamicSpeedSwitch.Set(cfg.vars.walkdynamic)
 				Movement2.Set(cfg.vars.movement)
 
-				Movement.AddButton("Copy Discord", function()
-					setclipboard("discord.gg/syncrypt")
-					ui.Notify("Discord", "Copied the invite! (discord.gg/syncrypt)")
-				end, 96)
-
-				Movement.Toggle(true)
-				local config2 = state.config
-				local now = nil
-
-				local configDropdown = Settings.AddDropdown("Selected Config", nil, nil, function(n)
-					config2 = n
-				end)
-
-				configDropdown.SetValue(config2)
-
-				for _, configPath in ipairs(listfiles("atlas")) do
-					local normalizedPath = string.gsub(configPath, "\\", "/")
-
-					if not (normalizedPath == "atlas/default.json" or normalizedPath == "atlas/default.json" or not string.find(normalizedPath, ".json")) then
-						local add = configDropdown.Add
-						local configName = string.gsub(string.gsub(normalizedPath, "atlas/", ""), ".json", "")
-						add(configName)
+				for _, row in ipairs(Movement.Container:GetChildren()) do
+					if row:IsA("GuiObject") then
+						row.BackgroundColor3 = Color3.fromRGB(23,34,57)
+						row.BackgroundTransparency = 0.12
+						local rounded=Instance.new("UICorner"); rounded.CornerRadius=UDim.new(0,8); rounded.Parent=row
+						local switch=row:FindFirstChild("Switch")
+						if switch then
+							row.Size=UDim2.new(1,-8,0,40)
+							local label=switch:FindFirstChild("Title")
+							if label then label.Parent=row; label.Position=UDim2.fromOffset(12,0); label.Size=UDim2.new(1,-76,1,0) end
+							switch.Position=UDim2.new(1,-56,0,8); switch.Size=UDim2.fromOffset(44,24)
+							local capsule=switch:FindFirstChildOfClass("UICorner") or Instance.new("UICorner",switch); capsule.CornerRadius=UDim.new(1,0)
+							local knob=Instance.new("Frame"); knob.Size=UDim2.fromOffset(18,18); knob.BackgroundColor3=Color3.fromRGB(241,245,255); knob.BorderSizePixel=0; knob.Parent=switch
+							local circle=Instance.new("UICorner",knob); circle.CornerRadius=UDim.new(1,0)
+							local function update()
+								local on=switch.Text~=""; switch.TextTransparency=1
+								TweenService:Create(knob,TweenInfo.new(0.18),{Position=UDim2.fromOffset(on and 23 or 3,3)}):Play()
+								TweenService:Create(switch,TweenInfo.new(0.18),{BackgroundColor3=on and Color3.fromRGB(71,130,210) or Color3.fromRGB(60,72,96)}):Play()
+							end
+							switch:GetPropertyChangedSignal("Text"):Connect(update); update()
+						end
 					end
 				end
+				Movement.Refresh()
 
-				Settings.AddTextBox("Autoload For Username", function(username)
-					if username ~= "" then
-						writefile("atlas-" .. username .. ".json", config2 .. ".json")
-						ui.Notify("Config", "Set autoload for " .. username .. " to " .. config2)
-					else
-						ui.Notify("Config", "Invalid username")
-					end
-				end, nil, nil, { Clear = true, Size = 200 })
-
-				Settings.AddTextBox("Rename Config", function(config3)
-					if config3 == "" or string.lower(config3) == "default" then
-						ui.Notify("Config", "Invalid config name")
-					elseif string.len(config3) > 50 then
-						ui.Notify("Config", "Config name too long")
-					elseif not isfile("atlas/" .. config2 .. ".json") then
-						ui.Notify("Config", "Config not found")
-					else
-						configDropdown.Remove(config2)
-						configDropdown.Add(config3)
-						writefile("atlas/" .. config3 .. ".json", readfile("atlas/" .. config2 .. ".json"))
-						delfile("atlas/" .. config2 .. ".json")
-
-						if state.config == config2 then
-							state.config = config3
-							writefile("atlas-" .. localPlayer.Name .. ".json", config3 .. ".json")
-						end
-
-						config2 = config3
-						configDropdown.SetValue(config3)
-						ui.Notify("Config", "Renamed config to " .. config3)
-					end
-				end, nil, nil, { Clear = true, Size = 200 })
-
-				Settings.AddButton("Export Config To Clipboard", function()
-					if not isfile("atlas/" .. config2 .. ".json") then
-						ui.Notify("Config", "Config not found")
-					else
-						local ok, result = pcall(HttpService.JSONDecode, HttpService, readfile("atlas/" .. config2 .. ".json"))
-
-						if not ok then
-							warn(result)
-							ui.Notify("Config Error", "Failed to load config")
-						else
-							result.webhook = {}
-							result.detected = {}
-							result.toys.stackselect = false
-							result.toys.discardselect = false
-							setclipboard(HttpService:JSONEncode(result))
-							ui.Notify("Config", "Exported config " .. config2 .. " to clipboard")
-						end
-					end
-				end, 175)
-
-				Settings.AddButton("Delete Config", function()
-					if not isfile("atlas/" .. config2 .. ".json") then
-						ui.Notify("Config", "Config not found")
-					elseif state.config ~= config2 then
-						if not now or os.clock() - now > 5 then
-							now = os.clock()
-							ui.Notify("Config Warning", "Are you sure you want to delete\nconfig " .. config2 .. "?")
-						else
-							configDropdown.Remove(config2)
-							configDropdown.SetValue(state.config)
-							delfile("atlas/" .. config2 .. ".json")
-							ui.Notify("Config", "Deleted config " .. config2)
-						end
-					else
-						ui.Notify("Config", "Cannot delete currently loaded config")
-					end
-				end, 96)
-
-				Settings.AddButton("Load Config", function()
-					if not isfile("atlas/" .. config2 .. ".json") then
-						ui.Notify("Config", "Config not found")
-					else
-						writefile("atlas-" .. localPlayer.Name .. ".json", config2 .. ".json")
-						task.wait(0.1)
-						loadstring(game:HttpGet(getUrl("script.lua")))()
-					end
-				end, 86)
-
-				Settings.AddHorizontalAlignment(10)
-
-				Settings.AddDropdown("Create Config", { "Default", "Blue", "Red" }, nil, function(presetType)
-					local fileName = "Preset 1.json"
-
-					while isfile("atlas/" .. fileName) do
-						fileName = string.gsub(fileName, "%d", function(n)
-							return tonumber(n) + 1
-						end)
-					end
-
-					if presetType == "Default" then
-						writefile("atlas/" .. fileName, readfile("atlas/default.json"))
-					elseif presetType ~= "Blue" then
-						if presetType == "Red" then
-							writefile("atlas/" .. fileName, game:HttpGet(getUrl("configred.json")))
-						end
-					else
-						writefile("atlas/" .. fileName, game:HttpGet(getUrl("configblue.json")))
-					end
-
-					ui.Notify("Config", "Created config " .. string.gsub(fileName, ".json", ""))
-					local add = configDropdown.Add
-					local baseName = string.gsub(fileName, ".json", "")
-					add(baseName)
-				end)
-
-				Settings.AddTextBox("Import Config", function(configJson)
-					if configJson == "" or not string.find(configJson, "{") or not string.find(configJson, "}") then
-						ui.Notify("Config", "Invalid config data")
-					else
-						local ok, result = pcall(HttpService.JSONDecode, HttpService, configJson)
-
-						if not ok then
-							warn(result)
-							ui.Notify("Config Error", "Failed to import config")
-							return
-						end
-
-						local fileName = "Preset 1.json"
-
-						while isfile("atlas/" .. fileName) do
-							fileName = string.gsub(fileName, "%d", function(n)
-								return tonumber(n) + 1
-							end)
-						end
-
-						result.webhook = nil
-						result.detected = nil
-
-						if result.toys then
-							result.toys.stackselect = nil
-						end
-
-						if result.toys then
-							result.toys.discardselect = nil
-						end
-
-						local add = configDropdown.Add
-						local baseName = string.gsub(fileName, ".json", "")
-						add(baseName)
-						writefile("atlas/" .. fileName, HttpService:JSONEncode(result))
-						ui.Notify("Config", "Imported config as " .. string.gsub(fileName, ".json", ""))
-					end
-				end, nil, nil, { Clear = true, Size = 200 })
-
-				Settings.Toggle(true, true)
+				Movement.Toggle(true)
+                -- Named snapshots are written only by the + / overwrite actions.
+                do
+                    local box = Settings.Container
+                    local function create(class, props, parent)
+                        local obj = Instance.new(class)
+                        for key, value in pairs(props) do obj[key] = value end
+                        obj.Parent = parent
+                        return obj
+                    end
+                    local function rounded(obj, radius)
+                        create("UICorner", {CornerRadius = UDim.new(0, radius)}, obj)
+                    end
+                    local function button(parent, text, size)
+                        local obj = create("TextButton", {Size = size, Text = text, Font = Enum.Font.GothamBold, TextSize = 12, TextColor3 = Color3.fromRGB(235,241,255), BackgroundColor3 = Color3.fromRGB(38,53,83), AutoButtonColor = false, BorderSizePixel = 0}, parent)
+                        rounded(obj, 8)
+                        obj.MouseEnter:Connect(function() TweenService:Create(obj,TweenInfo.new(0.15),{BackgroundColor3=Color3.fromRGB(57,78,115)}):Play() end)
+                        obj.MouseLeave:Connect(function() TweenService:Create(obj,TweenInfo.new(0.15),{BackgroundColor3=Color3.fromRGB(38,53,83)}):Play() end)
+                        return obj
+                    end
+                    local function arrows(parent)
+                        parent.Text = ""
+                        for _, start in ipairs({0,180}) do
+                            for angle = start, start+115, 15 do
+                                local rad = math.rad(angle)
+                                create("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.new(0.5,math.cos(rad)*6,0.5,math.sin(rad)*6),Size=UDim2.fromOffset(3,2),Rotation=angle+90,BackgroundColor3=Color3.fromRGB(235,241,255),BorderSizePixel=0},parent)
+                            end
+                            local rad=math.rad(start+115)
+                            for _, rotation in ipairs({start+80,start+160}) do
+                                create("Frame",{AnchorPoint=Vector2.new(0.5,0.5),Position=UDim2.new(0.5,math.cos(rad)*6,0.5,math.sin(rad)*6),Size=UDim2.fromOffset(5,2),Rotation=rotation,BackgroundColor3=Color3.fromRGB(235,241,255),BorderSizePixel=0},parent)
+                            end
+                        end
+                    end
+                    local header=create("Frame",{Size=UDim2.new(1,0,0,38),BackgroundTransparency=1},box)
+                    local input=create("TextBox",{Position=UDim2.fromOffset(0,2),Size=UDim2.new(1,-76,0,32),Text="",PlaceholderText="Название конфига",Font=Enum.Font.GothamBold,TextSize=11,TextColor3=Color3.fromRGB(235,241,255),PlaceholderColor3=Color3.fromRGB(151,170,198),BackgroundColor3=Color3.fromRGB(18,28,49),BorderSizePixel=0,ClearTextOnFocus=false},header)
+                    rounded(input,8)
+                    local reset=button(header,"",UDim2.fromOffset(30,30)); reset.Position=UDim2.new(1,-68,0,3); arrows(reset)
+                    local add=button(header,"+",UDim2.fromOffset(30,30)); add.Position=UDim2.new(1,-32,0,3)
+                    local rows={}
+                    local function reloadWith(data)
+                        _G.BssFarmerPendingConfig=data
+                        _G.loading=false
+                        local api="https://api.github.com/repos/vladddd3311-code/BssFarmer/commits/main?x="..os.time()
+                        local commit=HttpService:JSONDecode(game:HttpGet(api))
+                        loadstring(game:HttpGet("https://raw.githubusercontent.com/vladddd3311-code/BssFarmer/"..commit.sha.."/BssFarmer.lua"))()
+                    end
+                    local render
+                    render=function()
+                        for _,row in ipairs(rows) do row:Destroy() end
+                        rows={}
+                        local names={}
+                        for _,path in ipairs(listfiles("atlas")) do
+                            local name=path:gsub("\\","/"):match("([^/]+)%.json$")
+                            if name and name~="default" and name~="bss-current" then table.insert(names,name) end
+                        end
+                        table.sort(names)
+                        for _,name in ipairs(names) do
+                            local row=create("Frame",{Size=UDim2.new(1,0,0,40),BackgroundColor3=Color3.fromRGB(23,34,57),BorderSizePixel=0},box)
+                            rounded(row,8); table.insert(rows,row)
+                            local load=button(row,name,UDim2.new(1,-78,1,0)); load.TextSize=11
+                            local overwrite=button(row,"",UDim2.fromOffset(29,29)); overwrite.Position=UDim2.new(1,-68,0,5); arrows(overwrite)
+                            local remove=button(row,"",UDim2.fromOffset(29,29)); remove.Position=UDim2.new(1,-34,0,5)
+                            create("Frame",{Position=UDim2.fromOffset(9,10),Size=UDim2.fromOffset(11,13),BackgroundTransparency=1,BorderSizePixel=0},remove)
+                            local bin=create("Frame",{Position=UDim2.fromOffset(9,11),Size=UDim2.fromOffset(11,12),BackgroundColor3=Color3.fromRGB(235,241,255),BorderSizePixel=0},remove); rounded(bin,2)
+                            create("Frame",{Position=UDim2.fromOffset(7,7),Size=UDim2.fromOffset(15,2),BackgroundColor3=Color3.fromRGB(235,241,255),BorderSizePixel=0},remove)
+                            create("Frame",{Position=UDim2.fromOffset(12,5),Size=UDim2.fromOffset(5,2),BackgroundColor3=Color3.fromRGB(235,241,255),BorderSizePixel=0},remove)
+                            load.MouseButton1Click:Connect(function() reloadWith(HttpService:JSONDecode(readfile("atlas/"..name..".json"))) end)
+                            overwrite.MouseButton1Click:Connect(function() writefile("atlas/"..name..".json",HttpService:JSONEncode(cfg)); TweenService:Create(overwrite,TweenInfo.new(0.25),{Rotation=overwrite.Rotation+180}):Play() end)
+                            remove.MouseButton1Click:Connect(function() delfile("atlas/"..name..".json"); render() end)
+                        end
+                        Settings.Refresh()
+                    end
+                    reset.MouseButton1Click:Connect(function() reloadWith(HttpService:JSONDecode(readfile("atlas/default.json"))) end)
+                    add.MouseButton1Click:Connect(function()
+                        local name=input.Text:match("^%s*(.-)%s*$")
+                        if name=="" or #name>50 or name:find('[%c/\\:*?"<>|]') or name=="default" or name=="bss-current" or isfile("atlas/"..name..".json") then input:CaptureFocus(); return end
+                        writefile("atlas/"..name..".json",HttpService:JSONEncode(cfg))
+                        input.Text=""; render()
+                    end)
+                    render()
+                end
+                Settings.Toggle(true, true)
 			end
 
 			do
