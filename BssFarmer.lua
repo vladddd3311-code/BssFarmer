@@ -1641,7 +1641,7 @@ do
 		end
 	end))
 
-	local title = "BssFarmer"
+	local title = "BSSFARMER"
 	local uicolor = _G.uicolor and _G.uicolor or Color3.fromRGB(41, 74, 122)
 	local isDesktop = ScreenGui.AbsoluteSize.X >= 850 and ScreenGui.AbsoluteSize.Y >= 500
 
@@ -2322,6 +2322,10 @@ do
 		local clone = uiParts.bar:Clone()
 		local indicator = clone.Indicator
 		clone.Title.Text = title
+		clone.Title.Position=UDim2.fromOffset(38,0)
+		clone.Title.Size=UDim2.new(1,-76,0,25)
+		clone.Title.TextXAlignment=Enum.TextXAlignment.Center
+		clone.Title.TextSize=16
 		clone.Parent = ImageLabel
 		clone.BackgroundColor3 = color_
 		clone.BackgroundTransparency = 1
@@ -2483,24 +2487,15 @@ do
 	ImageLabel4.Size = UDim2.new(0, 12, 0, 12)
 	ImageLabel4.Parent = Frame10
 
-	TextBox.Changed:Connect(function()
-		if #TextBox.Text > 0 and TextBox.Text ~= "Search" then
-			for _, child in ipairs(ScrollingFrame:GetChildren()) do
-				if child.Name == "TextButton" then
-					child.Visible = string.find(string.lower(child.Text), string.lower(TextBox.Text), 1, true) ~= nil
-				end
-			end
-
-			for _, fieldClone in pairs(fieldClones) do
-				if string.find(string.lower(fieldClone[1]), string.lower(TextBox.Text), 1, true) then
-					fieldClone[2].Visible = true
-				end
-			end
-		else
-			for _, child in ipairs(ScrollingFrame:GetChildren()) do
-				if child.Name == "TextButton" then
-					child.Visible = true
-				end
+	TextBox:GetPropertyChangedSignal("Text"):Connect(function()
+		local query=TextBox.Text:lower():match("^%s*(.-)%s*$")
+		local found={}
+		for _, entry in pairs(fieldClones) do
+			if tostring(entry[1]):lower():find(query,1,true) then found[entry[2]]=true end
+		end
+		for _, child in ipairs(ScrollingFrame:GetChildren()) do
+			if child:IsA("TextButton") then
+				child.Visible=query=="" or found[child] or child.Text:lower():find(query,1,true)~=nil
 			end
 		end
 	end)
@@ -2661,6 +2656,19 @@ do
 			box.ChildAdded:Connect(function(row)
 				task.defer(function()
 					if not row:IsA("GuiObject") or not row.Parent then return end
+					if row:IsA("TextLabel") then
+						row.TextSize=10
+						row.TextWrapped=true
+						row.TextXAlignment=Enum.TextXAlignment.Left
+						row.Size=UDim2.new(1,-8,0,30)
+					end
+					if row.Name=="Dropdown" then
+						for _,obj in ipairs(row:GetDescendants()) do
+							if obj:IsA("TextButton") or obj:IsA("TextLabel") then
+								obj.TextSize=10; obj.TextTruncate=Enum.TextTruncate.AtEnd
+							end
+						end
+					end
 					if row.Name=="Dropdown" or row.Name=="TextBox" then
 						local function fit()
 							if row.Size.X.Scale~=1 or row.Size.X.Offset~=-8 then row.Size=UDim2.new(1,-8,row.Size.Y.Scale,row.Size.Y.Offset) end
