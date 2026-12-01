@@ -2707,8 +2707,8 @@ do
 					if switch then
 						row.Size=UDim2.new(1,-8,0,30)
 						local label=switch:FindFirstChild("Title")
-						if label then label.Parent=row; label.Position=UDim2.fromOffset(8,0); label.Size=UDim2.new(1,-56,1,0); label.TextSize=11; label.TextSize=10; label.TextWrapped=true end
-						switch.Position=UDim2.new(1,-46,0,6); switch.Size=UDim2.fromOffset(34,18)
+						if label then label.Parent=row; label.AnchorPoint=Vector2.new(0,0.5); label.Position=UDim2.new(0,8,0.5,0); label.TextYAlignment=Enum.TextYAlignment.Center; label.Size=UDim2.new(1,-56,1,0); label.TextSize=11; label.TextSize=10; label.TextWrapped=true end
+						switch.AnchorPoint=Vector2.new(0,0.5); switch.Position=UDim2.new(1,-46,0.5,0); switch.Size=UDim2.fromOffset(34,18)
 						switch.BackgroundTransparency=0
 						local capsule=switch:FindFirstChildOfClass("UICorner") or Instance.new("UICorner",switch); capsule.CornerRadius=UDim.new(1,0)
 						local knob=Instance.new("Frame"); knob.Size=UDim2.fromOffset(12,12); knob.BackgroundColor3=Color3.fromRGB(241,245,255); knob.BorderSizePixel=0; knob.Parent=switch
@@ -64861,39 +64861,29 @@ which bees and get all 3 targets if
 					Honey = "1952683491",
 				}
 
-				local combinedIconIds = {}
-
-				for k, iconId in pairs(buffIconIds) do
-					combinedIconIds[k] = iconId
-				end
-
-				for k, iconId in pairs(treatIconIds) do
-					combinedIconIds[k] = iconId
-				end
-
-				-- Extend the archive's short list with the current client's item icons.
-				local function addDefinitions(definitions)
-					if type(definitions)~="table" then return end
-					for name,info in pairs(definitions) do
-						if type(name)=="string" and type(info)=="table" then
-							local icon=info.Icon or info.IconID or info.IconId or info.Image or info.Texture
-							local id=icon and tostring(icon):match("%d+")
-							if id then combinedIconIds[name]=id end
-						end
-					end
-				end
-				pcall(function() addDefinitions(secureCall(gameApi.EggTypes)) end)
-				local collectibles=workspace:FindFirstChild("Collectibles")
-				if collectibles then
-					for _,token in ipairs(collectibles:GetChildren()) do
-						local decal=token:FindFirstChildOfClass("Decal")
-						local id=decal and decal.Texture:match("%d+")
-						if id then
-							local known=false; for _,value in pairs(combinedIconIds) do if value==id then known=true; break end end
-							if not known then combinedIconIds["Token "..id]=id end
-						end
-					end
-				end
+local combinedIconIds = {}
+                buffIconIds["Token Link"]="1629547638"
+                buffIconIds["Bomb"]="1442725244"
+                for name,id in pairs(buffIconIds) do combinedIconIds[name]=id end
+                -- Only ability definitions; never inventory or anonymous loot icons.
+                for _,moduleName in ipairs({"AbilityTokens","BeeAbilities"}) do
+                    local module=ReplicatedStorage:FindFirstChild(moduleName)
+                    if module and module:IsA("ModuleScript") then
+                        pcall(function()
+                            local definitions=secureCall(require,module)
+                            if type(definitions)=="table" and type(definitions.GetTypes)=="function" then definitions=secureCall(definitions.GetTypes) end
+                            if type(definitions)=="table" then
+                                for name,info in pairs(definitions) do
+                                    if type(name)=="string" and type(info)=="table" then
+                                        local icon=info.TokenIcon or info.Icon
+                                        local id=icon and tostring(icon):match("%d+")
+                                        if id then combinedIconIds[name]=id; buffIconIds[name]=id end
+                                    end
+                                end
+                            end
+                        end)
+                    end
+                end
 				farmFolder.AddDropdown("Priority Tokens", combinedIconIds, true, function(n)
 					for name,id in pairs(combinedIconIds) do tokenPriority.autofarm[id]=n[name] and true or nil end
 					for G, u in pairs(buffIconIds) do
@@ -67137,8 +67127,8 @@ more accurate dodging]],
 						if switch then
 							row.Size=UDim2.new(1,-8,0,30)
 							local label=switch:FindFirstChild("Title")
-							if label then label.Parent=row; label.Position=UDim2.fromOffset(8,0); label.Size=UDim2.new(1,-56,1,0); label.TextSize=10; label.TextWrapped=true end
-							switch.Position=UDim2.new(1,-46,0,6); switch.Size=UDim2.fromOffset(34,18)
+							if label then label.Parent=row; label.AnchorPoint=Vector2.new(0,0.5); label.Position=UDim2.new(0,8,0.5,0); label.TextYAlignment=Enum.TextYAlignment.Center; label.Size=UDim2.new(1,-56,1,0); label.TextSize=10; label.TextWrapped=true end
+							switch.AnchorPoint=Vector2.new(0,0.5); switch.Position=UDim2.new(1,-46,0.5,0); switch.Size=UDim2.fromOffset(34,18)
 							local capsule=switch:FindFirstChildOfClass("UICorner") or Instance.new("UICorner",switch); capsule.CornerRadius=UDim.new(1,0)
 							local knob=Instance.new("Frame"); knob.Size=UDim2.fromOffset(12,12); knob.BackgroundColor3=Color3.fromRGB(241,245,255); knob.BorderSizePixel=0; knob.Parent=switch
 							local circle=Instance.new("UICorner",knob); circle.CornerRadius=UDim.new(1,0)
