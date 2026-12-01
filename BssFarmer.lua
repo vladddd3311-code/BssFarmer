@@ -2322,13 +2322,18 @@ do
 		local clone = uiParts.bar:Clone()
 		local indicator = clone.Indicator
 		clone.Title.Text = title
+		clone.AnchorPoint=Vector2.new(0.5,0)
+		clone.Position=UDim2.new(0.5,0,0,5)
+		clone.Size=UDim2.fromOffset(260,28)
 		clone.Title.Position=UDim2.fromOffset(38,0)
 		clone.Title.Size=UDim2.new(1,-76,0,25)
 		clone.Title.TextXAlignment=Enum.TextXAlignment.Center
 		clone.Title.TextSize=16
 		clone.Parent = ImageLabel
 		clone.BackgroundColor3 = color_
-		clone.BackgroundTransparency = 1
+		clone.BackgroundTransparency = 0.08
+		local islandCorner=clone:FindFirstChildOfClass("UICorner") or Instance.new("UICorner",clone)
+		islandCorner.CornerRadius=UDim.new(1,0)
 		clone.Frame.Visible = false
 		indicator.Visible = false
 		local launcher = Instance.new("TextButton")
@@ -2395,8 +2400,8 @@ do
 	Frame8.BackgroundColor3 = color_2
 	Frame8.BackgroundTransparency = 1
 	Frame8.BorderSizePixel = 0
-	Frame8.Position = UDim2.new(0, 8, 0, 34)
-	Frame8.Size = UDim2.new(0, 137, 1, -42)
+	Frame8.Position = UDim2.new(0, 8, 0, 8)
+	Frame8.Size = UDim2.new(0, 137, 1, -16)
 	Frame8.BackgroundTransparency = 0.12
 	Frame8.Parent = ImageLabel
 	local ScrollingFrame = Instance.new("ScrollingFrame")
@@ -5176,7 +5181,7 @@ do
 			image.Image=asset; image.ImageTransparency=1-(theme.opacity or 0.4); theme.png=path; persist()
 		end
 		background.AddTextBox("PNG path / rbxassetid://",function(path) updateImage(path) end,theme.png,true,{Size=160})
-		background.AddSlider("Background opacity",function(v) theme.opacity=v; image.ImageTransparency=1-v; persist() end,0,1,theme,"opacity",{Decimal=true,Left=true})
+		theme.opacity=0.4
 		background.AddButton("Remove background",function() updateImage("") end,140)
 		background.Toggle(true)
 		local function picker(title,key)
