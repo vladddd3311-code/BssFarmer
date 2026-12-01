@@ -64871,7 +64871,31 @@ which bees and get all 3 targets if
 					combinedIconIds[k] = iconId
 				end
 
+				-- Extend the archive's short list with the current client's item icons.
+				local function addDefinitions(definitions)
+					if type(definitions)~="table" then return end
+					for name,info in pairs(definitions) do
+						if type(name)=="string" and type(info)=="table" then
+							local icon=info.Icon or info.IconID or info.IconId or info.Image or info.Texture
+							local id=icon and tostring(icon):match("%d+")
+							if id then combinedIconIds[name]=id end
+						end
+					end
+				end
+				pcall(function() addDefinitions(secureCall(gameApi.EggTypes)) end)
+				local collectibles=workspace:FindFirstChild("Collectibles")
+				if collectibles then
+					for _,token in ipairs(collectibles:GetChildren()) do
+						local decal=token:FindFirstChildOfClass("Decal")
+						local id=decal and decal.Texture:match("%d+")
+						if id then
+							local known=false; for _,value in pairs(combinedIconIds) do if value==id then known=true; break end end
+							if not known then combinedIconIds["Token "..id]=id end
+						end
+					end
+				end
 				farmFolder.AddDropdown("Priority Tokens", combinedIconIds, true, function(n)
+					for name,id in pairs(combinedIconIds) do tokenPriority.autofarm[id]=n[name] and true or nil end
 					for G, u in pairs(buffIconIds) do
 						tokenPriority.autofarm[u] = n[G] and true or nil
 					end
