@@ -5190,7 +5190,15 @@ do
 			for k,v in pairs(props) do obj[k]=v end
 			obj.Parent=parent; return obj
 		end
-		local image=create("ImageLabel",{Name="CustomThemeBackground",BackgroundTransparency=1,Size=UDim2.fromScale(1,1),ZIndex=0,ScaleType=Enum.ScaleType.Crop,ImageTransparency=1},window)
+		local image=create("ImageLabel",{Name="CustomThemeBackground",BackgroundTransparency=1,Position=window.Position,Size=window.Size,ZIndex=0,ScaleType=Enum.ScaleType.Crop,ImageTransparency=1},ScreenGui)
+		create("UICorner",{CornerRadius=UDim.new(0,18)},image)
+		local originalWindowTransparency=window.BackgroundTransparency
+		local function syncBackground()
+			image.Position=window.Position; image.Size=window.Size; image.AnchorPoint=window.AnchorPoint
+			image.Visible=window.Visible and image.Image~=""
+			window.BackgroundTransparency=image.Image~="" and 1 or originalWindowTransparency
+		end
+		for _,property in ipairs({"Position","Size","Visible","AnchorPoint"}) do connections:Add("pngSync"..property,window:GetPropertyChangedSignal(property):Connect(syncBackground)) end
 		local background=controls.theme.AddFolder("Background")
 		local selectedName
 		local function updateImage(path)
@@ -5202,6 +5210,7 @@ do
 				local ok,result=pcall(custom,path); if not ok then return false end; asset=result
 			end
 			image.Image=asset; image.ImageTransparency=1-(theme.opacity or 0.4); theme.png=path
+			syncBackground()
 			if selectedName then selectedName.Text=path=="" and "No image selected" or (path:match("[^/\\]+$") or path) end
 			persist(); return true
 		end
