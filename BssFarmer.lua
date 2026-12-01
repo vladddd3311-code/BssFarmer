@@ -2539,7 +2539,7 @@ do
 		local clone = uiParts.tabbutton:Clone()
 		clone.Text = "        " .. tabName
 		clone.Parent = ScrollingFrame
-		if tabName == "Home" or tabName == "RBC" or tabName == "Webhook" then
+		if tabName == "Home" then
 			clone.Parent = nil
 			clone:GetPropertyChangedSignal("Parent"):Connect(function() if clone.Parent then clone.Parent=nil end end)
 		end
@@ -64197,7 +64197,7 @@ cfg.planters.rewards.enabled=false
 cfg.toys.honeystorm=false
 cfg.boosters.enabled2=false
 cfg.autoquest.memorymatch=false
-for _, groupName in ipairs({"rbc", "webhook", "memorymatch", "amulet", "hive"}) do
+for _, groupName in ipairs({"memorymatch", "amulet", "hive"}) do
 	for key,value in pairs(cfg[groupName] or {}) do if type(value)=="boolean" then cfg[groupName][key]=false end end
 end
 cfg.misc.bqbuy=false
