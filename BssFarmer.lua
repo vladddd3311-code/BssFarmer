@@ -5180,9 +5180,14 @@ do
 			end
 			image.Image=asset; image.ImageTransparency=1-(theme.opacity or 0.4); theme.png=path; persist()
 		end
-		background.AddTextBox("PNG path / rbxassetid://",function(path) updateImage(path) end,theme.png,true,{Size=160})
+		local addRow=create("Frame",{Size=UDim2.new(1,-8,0,32),BackgroundTransparency=1},background.Container)
+		local addPNG=create("TextButton",{Size=UDim2.fromOffset(29,29),Position=UDim2.new(1,-29,0,1),Text="+",Font=Enum.Font.GothamBold,TextSize=20,TextColor3=Color3.fromRGB(235,241,255),BackgroundColor3=Color3.fromRGB(38,53,83),BorderSizePixel=0},addRow)
+		create("UICorner",{CornerRadius=UDim.new(0,8)},addPNG)
+		local pngInput=create("TextBox",{Size=UDim2.new(1,-8,0,30),Visible=false,Text="",PlaceholderText="PNG path / rbxassetid://",ClearTextOnFocus=false,Font=Enum.Font.GothamBold,TextSize=10,TextColor3=Color3.fromRGB(235,241,255),BackgroundColor3=Color3.fromRGB(18,28,49),BorderSizePixel=0},background.Container)
+		create("UICorner",{CornerRadius=UDim.new(0,8)},pngInput)
+		addPNG.MouseButton1Click:Connect(function() pngInput.Visible=not pngInput.Visible; background.Refresh(); if pngInput.Visible then pngInput:CaptureFocus() end end)
+		pngInput.FocusLost:Connect(function(enter) if enter then updateImage(pngInput.Text); pngInput.Visible=false; background.Refresh() end end)
 		theme.opacity=0.4
-		background.AddButton("Remove background",function() updateImage("") end,140)
 		background.Toggle(true)
 		local function picker(title,key)
 			local folder=controls.theme.AddFolder(title)
