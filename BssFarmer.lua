@@ -2572,6 +2572,18 @@ do
 		local clone2 = nil
 		local clone3 = uiParts.tab:Clone()
 		clone3.Parent = ScrollingFrame2
+		local columns={clone3}
+		for i=2,3 do
+			columns[i]=uiParts.tab:Clone()
+			columns[i].Parent=ScrollingFrame2
+		end
+		for i,column in ipairs(columns) do
+			column.Position=UDim2.new((i-1)/3,0,0,0)
+			column.Size=UDim2.new(1/3,-8,0,0)
+			column.AutomaticSize=Enum.AutomaticSize.Y
+			column.UIListLayout.Padding=UDim.new(0,6)
+		end
+		local folderIndex=0
 
 		if not (not isDesktop or not twoColumn) then
 			ScrollingFrame3 = Instance.new("ScrollingFrame")
@@ -2649,6 +2661,12 @@ do
 			box.ChildAdded:Connect(function(row)
 				task.defer(function()
 					if not row:IsA("GuiObject") or not row.Parent then return end
+					if row.Name=="Dropdown" or row.Name=="TextBox" then
+						local function fit()
+							if row.Size.X.Scale~=1 or row.Size.X.Offset~=-8 then row.Size=UDim2.new(1,-8,row.Size.Y.Scale,row.Size.Y.Offset) end
+						end
+						row:GetPropertyChangedSignal("Size"):Connect(fit); fit()
+					end
 					row.BackgroundColor3=Color3.fromRGB(23,34,57)
 					row.BackgroundTransparency=0.12
 					local corner=row:FindFirstChildOfClass("UICorner") or Instance.new("UICorner",row)
@@ -2695,7 +2713,21 @@ do
 			textButton.TextColor3 = Color3.fromRGB(161,183,218)
 			textButton.Indicator.Visible = false
 			clone4.Frame.Visible = false
-			clone4.Parent = isDesktop and useRightColumn and clone2 or clone3
+			folderIndex+=1
+			clone4.Parent = columns[(folderIndex-1)%3+1]
+			local expand=Instance.new("TextButton")
+			expand.Name="ExpandSettings"
+			expand.Text="‹"
+			expand.Font=Enum.Font.GothamBold
+			expand.TextSize=19
+			expand.TextColor3=Color3.fromRGB(206,224,250)
+			expand.BackgroundColor3=Color3.fromRGB(31,47,74)
+			expand.BorderSizePixel=0
+			expand.Size=UDim2.fromOffset(22,22)
+			expand.Position=UDim2.new(1,-24,0,0)
+			expand.Parent=textButton
+			local rounded=Instance.new("UICorner",expand); rounded.CornerRadius=UDim.new(0,6)
+			expand.MouseButton1Click:Connect(function() folderApi.Toggle(not v76) end)
 			local removedFolders = { ["Dapper Bear Shop"]=true, ["Nectar Condenser"]=true, ["Auto Moon Amulet"]=true, ["Auto Star Amulet"]=true, Hive=true, Boosters=true, ["Memory Match"]=true, ["Monthly Rewards"]=true }
 			if removedFolders[folderName] then
 				clone4.Visible=false
@@ -3675,6 +3707,7 @@ do
 			end
 
 			folderApi.Toggle = function(visible2, v80)
+				TweenService:Create(expand,TweenInfo.new(0.18),{Rotation=visible2 and -90 or 0}):Play()
 				if not (not v80 or isDesktop) then
 					return
 				end
