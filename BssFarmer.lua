@@ -1641,7 +1641,7 @@ do
 		end
 	end))
 
-	local title = "BssFarmer · Atlas"
+	local title = "BssFarmer"
 	local uicolor = _G.uicolor and _G.uicolor or Color3.fromRGB(41, 74, 122)
 	local isDesktop = ScreenGui.AbsoluteSize.X >= 850 and ScreenGui.AbsoluteSize.Y >= 500
 
@@ -2505,7 +2505,42 @@ do
 		end
 	end)
 
+	-- Shared visual components. Function callbacks and configuration stay in Atlas.
+	do
+		for _, key in ipairs({"folder", "textbox", "dropdown", "slider", "button", "tabbutton"}) do
+			local root=uiParts[key]
+			if root then
+				for _, obj in ipairs(root:GetDescendants()) do
+					if obj:IsA("TextLabel") or obj:IsA("TextBox") or obj:IsA("TextButton") then
+						obj.Font=Enum.Font.GothamBold
+						obj.TextSize=11
+						obj.TextColor3=Color3.fromRGB(221,231,248)
+					elseif obj:IsA("UICorner") then obj.CornerRadius=UDim.new(0,8) end
+				end
+			end
+		end
+		uiParts.folder.TextButton.BackgroundTransparency=1
+		uiParts.folder.TextButton.TextColor3=Color3.fromRGB(125,154,199)
+		uiParts.folder.Frame.BackgroundTransparency=1
+		uiParts.folder.Box.BackgroundTransparency=1
+		uiParts.folder.Box.UIPadding.PaddingLeft=UDim.new(0,0)
+		uiParts.folder.Box.UIListLayout.Padding=UDim.new(0,4)
+		uiParts.tab.UIListLayout.Padding=UDim.new(0,16)
+		uiParts.tabbutton.Size=UDim2.new(1,0,0,36)
+		uiParts.tabbutton.BackgroundColor3=Color3.fromRGB(76,118,183)
+		uiParts.textbox.BackgroundColor3=Color3.fromRGB(17,26,46)
+		uiParts.dropdown.TextButton.BackgroundColor3=Color3.fromRGB(26,39,64)
+		uiParts.slider.BackgroundColor3=Color3.fromRGB(18,28,48)
+		uiParts.slider.Indicator.BackgroundColor3=Color3.fromRGB(97,158,240)
+		uiParts.slider.Indicator.AnchorPoint=Vector2.new(0,1)
+		uiParts.slider.Indicator.Position=UDim2.new(0,0,1,0)
+		uiParts.slider.Indicator.Size=UDim2.new(0,0,0,3)
+		uiParts.slider.Size=UDim2.new(1,-8,0,30)
+		uiParts.slider.Title.TextSize=11
+		uiParts.slider.Value.TextSize=11
+	end
 	ui.AddTab = function(tabName, image, twoColumn, v71)
+		twoColumn=false
 		local clone = uiParts.tabbutton:Clone()
 		clone.Text = "        " .. tabName
 		clone.Parent = ScrollingFrame
@@ -3370,7 +3405,7 @@ do
 				local function v90(v91)
 					local v92 = math.clamp(v91.Position.X - clone5.AbsolutePosition.X, 0, clone5.AbsoluteSize.X)
 					local v93 = minValue + v92 / clone5.AbsoluteSize.X * (maxValue - minValue)
-					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(0, v92, 0, 20) }):Play()
+					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(0, v92, 0, 3) }):Play()
 					local text = decimal and math.round(v93 * 10) / 10 or math.floor(v93)
 					value.Text = text
 					configTable[configKey] = text
@@ -3393,7 +3428,7 @@ do
 
 				sliderApi.Set = function(newValue)
 					local clampedValue = math.clamp(tonumber(newValue) or 0, minValue, maxValue)
-					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new((clampedValue - minValue) / (maxValue - minValue), 0, 1, 0) }):Play()
+					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new((clampedValue - minValue) / (maxValue - minValue), 0, 0, 3) }):Play()
 					local text = decimal and math.round(clampedValue * 10) / 10 or math.floor(clampedValue)
 					value.Text = text
 					configTable[configKey] = text
