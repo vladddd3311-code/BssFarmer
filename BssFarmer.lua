@@ -64349,7 +64349,7 @@ end
 if _G.BssFarmerPendingConfig then
 	mergeTable(cfg, _G.BssFarmerPendingConfig)
 	_G.BssFarmerPendingConfig = nil
-elseif isfile("atlas/bss-current.json") then
+elseif isfile("atlas/bss-current.json") and not isfile("atlas-" .. localPlayer.Name .. ".json") then
 	local ok, data = pcall(HttpService.JSONDecode, HttpService, readfile("atlas/bss-current.json"))
 	if ok and type(data) == "table" then mergeTable(cfg, data) end
 end
@@ -64863,7 +64863,9 @@ which bees and get all 3 targets if
 
 local combinedIconIds = {}
                 buffIconIds["Token Link"]="1629547638"
-                buffIconIds["Bomb"]="1442725244"
+                buffIconIds["Buzz Bomb"]="1442898821"
+                buffIconIds["Blue Bomb"]="1442764904"
+                buffIconIds["Red Bomb"]="1442725244"
                 for name,id in pairs(buffIconIds) do combinedIconIds[name]=id end
                 -- Only ability definitions; never inventory or anonymous loot icons.
                 for _,moduleName in ipairs({"AbilityTokens","BeeAbilities"}) do
@@ -67182,6 +67184,8 @@ more accurate dodging]],
                     local reset=button(header,"",UDim2.fromOffset(30,30)); reset.Position=UDim2.new(1,-68,0,3); arrows(reset)
                     local add=button(header,"+",UDim2.fromOffset(30,30)); add.Position=UDim2.new(1,-32,0,3)
                     local rows={}
+                    local nickname=create("TextBox",{Size=UDim2.new(1,0,0,30),Text=localPlayer.Name,PlaceholderText="Roblox username",Font=Enum.Font.GothamBold,TextSize=11,TextColor3=Color3.fromRGB(235,241,255),BackgroundColor3=Color3.fromRGB(18,28,49),BorderSizePixel=0,ClearTextOnFocus=false},box)
+                    rounded(nickname,8)
                     local function reloadWith(data)
                         _G.BssFarmerPendingConfig=data
                         _G.loading=false
@@ -67203,6 +67207,15 @@ more accurate dodging]],
                             local row=create("Frame",{Size=UDim2.new(1,0,0,40),BackgroundColor3=Color3.fromRGB(23,34,57),BorderSizePixel=0},box)
                             rounded(row,8); table.insert(rows,row)
                             local load=button(row,name=="Preset 1" and "Config 1" or name,UDim2.new(1,-78,1,0)); load.TextSize=11
+                            row.Size=UDim2.new(1,0,0,70)
+                            load.Size=UDim2.new(1,-78,0,36)
+                            local bind=button(row,"Bind to username",UDim2.new(1,-12,0,26)); bind.Position=UDim2.fromOffset(6,39); bind.TextSize=10
+                            bind.MouseButton1Click:Connect(function()
+                                local nick=nickname.Text:match("^%s*(.-)%s*$")
+                                if not nick or not nick:match("^[%w_]+$") or #nick>20 then nickname:CaptureFocus(); return end
+                                writefile("atlas-"..nick..".json",name..".json")
+                                bind.Text="Bound: "..nick
+                            end)
                             local overwrite=button(row,"",UDim2.fromOffset(29,29)); overwrite.Position=UDim2.new(1,-68,0,5); arrows(overwrite)
                             local remove=button(row,"",UDim2.fromOffset(29,29)); remove.Position=UDim2.new(1,-34,0,5)
                             create("Frame",{Position=UDim2.fromOffset(9,10),Size=UDim2.fromOffset(11,13),BackgroundTransparency=1,BorderSizePixel=0},remove)
