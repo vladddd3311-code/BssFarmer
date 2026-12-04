@@ -68170,6 +68170,7 @@ Are you sure you want to enable it?]])
 				end, "detected", "fastraretween")
 
 				local eggIconIds = {
+					Tickets = "1674871631",
 					Sticker = "Sticker",
 					["Gold Egg"] = "1471849394",
 					["Diamond Egg"] = "1471850677",
