@@ -64656,7 +64656,7 @@ do
 				controls["Field Interval"] = fieldIntervalSlider
 				fieldIntervalSlider.SetVisible(false)
 
-				Farming.AddSwitch("Autofarm", function(n)
+				local idleAutofarmControl = Farming.AddSwitch("Autofarm", function(n)
 					if n and not state.stop and not threads:Get("Autofarm") then
 						threads:Add("Autofarm", autofarmLoop)
 					elseif not n and threads:Get("Autofarm") then
@@ -64664,6 +64664,13 @@ do
 						stopMovement()
 					end
 				end, "autofarm", "enabled")
+                _G.BssFarmerIdleBridge = {
+                    SetIdle = function(enabled)
+                        controls["Stop Everything"].Set(not enabled)
+                        if enabled then idleAutofarmControl.Set(true) end
+                    end,
+                }
+
 
 				controls["Auto Sprinkler"] = Farming.AddSwitch("Auto Sprinkler", function(n)
 					if n and not connections:Get("sprinklers") then
