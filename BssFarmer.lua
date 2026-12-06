@@ -2545,10 +2545,7 @@ do
 		local clone = uiParts.tabbutton:Clone()
 		clone.Text = "        " .. tabName
 		clone.Parent = ScrollingFrame
-		if tabName == "Home" then
-			clone.Parent = nil
-			clone:GetPropertyChangedSignal("Parent"):Connect(function() if clone.Parent then clone.Parent=nil end end)
-		end
+
 		clone.TabIcon.Image = image
 		clone.TabIcon.Visible = false
 		clone.Text = "   " .. tabName
@@ -2766,11 +2763,7 @@ do
 			expand.Parent=clone4
 			local rounded=Instance.new("UICorner",expand); rounded.CornerRadius=UDim.new(0,6)
 			expand.MouseButton1Click:Connect(function() folderApi.Toggle(not v76) end)
-			local removedFolders = { ["Dapper Bear Shop"]=true, ["Nectar Condenser"]=true, ["Auto Moon Amulet"]=true, ["Auto Star Amulet"]=true, Hive=true, Boosters=true, ["Memory Match"]=true, ["Monthly Rewards"]=true }
-			if removedFolders[folderName] then
-				clone4.Visible=false
-				clone4:GetPropertyChangedSignal("Visible"):Connect(function() if clone4.Visible then clone4.Visible=false end end)
-			end
+
 
 			folderApi.AddHorizontalAlignment = function(n)
 				local H = uiParts.ha:Clone()
@@ -2949,10 +2942,7 @@ do
 				end
 
 				table.insert(fieldClones, { text, clone })
-				if text == "Use Red Cannon" or text == "Use Jump Shortcuts" or text == "Auto Honeystorm" or text == "Do Memory Match" then
-					clone5.Visible=false
-					clone5:GetPropertyChangedSignal("Visible"):Connect(function() if clone5.Visible then clone5.Visible=false end end)
-				end
+
 				return switchApi
 			end
 
@@ -3445,10 +3435,7 @@ do
 
 				dropdowns[dropdownApi] = true
 				table.insert(fieldClones, { dropdownTitle, clone })
-				if folderName == "Planters" and dropdownTitle == "Method" then
-					clone5.Visible=false
-					clone5:GetPropertyChangedSignal("Visible"):Connect(function() if clone5.Visible then clone5.Visible=false end end)
-				end
+
 				return dropdownApi
 			end
 
@@ -64354,17 +64341,6 @@ elseif isfile("atlas/bss-current.json") and not isfile("atlas-" .. localPlayer.N
 	if ok and type(data) == "table" then mergeTable(cfg, data) end
 end
 
-cfg.vars.cannon=false
-cfg.vars.jumpshortcuts=false
-cfg.planters.method="Nectar"
-cfg.planters.rewards.enabled=false
-cfg.toys.honeystorm=false
-cfg.boosters.enabled2=false
-cfg.autoquest.memorymatch=false
-for _, groupName in ipairs({"memorymatch", "amulet", "hive"}) do
-	for key,value in pairs(cfg[groupName] or {}) do if type(value)=="boolean" then cfg[groupName][key]=false end end
-end
-cfg.misc.bqbuy=false
 
 if isfile("atlascache-" .. localPlayer.Name .. ".json") then
 	local ok, result = pcall(HttpService.JSONDecode, HttpService, readfile("atlascache-" .. localPlayer.Name .. ".json"))
@@ -65598,7 +65574,7 @@ local combinedIconIds = {}
 					planterFolder.AddSlider("Time To Harvest (hours)", nil, 1, 16, planterConfig, "timetoharvest", { Left = true })
 				end
 
-				Nectar = Planters
+				Nectar = planters.AddFolder("Nectar Settings", true)
 				local nectar = cfg.planters.nectar
 				local nectarControls = {}
 				local applyingPreset = nil
@@ -67243,6 +67219,33 @@ more accurate dodging]],
                         input.Text=""; render()
                     end)
                     render()
+                end
+                do
+                    local legacy=config.AddFolder("Settings",true)
+                    local name="Config 1"
+                    legacy.AddTextBox("Config name",function(value) name=tostring(value) end,name,true)
+                    local function validName() return name~="" and not name:find('[%c/\\:*?"<>|]') and name~="default" end
+                    legacy.AddButton("Save Config",function()
+                        if validName() then writefile("atlas/"..name..".json",HttpService:JSONEncode(cfg)) end
+                    end)
+                    legacy.AddButton("Autoload For Username",function()
+                        if validName() and isfile("atlas/"..name..".json") then writefile("atlas-"..localPlayer.Name..".json",name..".json") end
+                    end)
+                    legacy.AddButton("Export Config To Clipboard",function() setclipboard(HttpService:JSONEncode(cfg)) end)
+                    legacy.AddTextBox("Import config JSON",function(value)
+                        local ok,data=pcall(HttpService.JSONDecode,HttpService,value)
+                        if ok and type(data)=="table" then mergeTable(cfg,data);saveConfig();ui.Notify("Config","Imported; reload Atlas to refresh all controls") end
+                    end,"",true)
+                    legacy.AddTextBox("Rename selected config to",function(value)
+                        local target=tostring(value)
+                        if validName() and target~="" and not target:find('[%c/\\:*?"<>|]') and isfile("atlas/"..name..".json") and not isfile("atlas/"..target..".json") then
+                            writefile("atlas/"..target..".json",readfile("atlas/"..name..".json"))
+                            local binding="atlas-"..localPlayer.Name..".json"
+                            if isfile(binding) and readfile(binding)==name..".json" then writefile(binding,target..".json") end
+                            delfile("atlas/"..name..".json")
+                            name=target
+                        end
+                    end,"",true)
                 end
                 Settings.Toggle(true, true)
 			end
