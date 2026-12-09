@@ -128,7 +128,13 @@ if identifyexecutor then
 	print(identifyexecutor())
 end
 
+local interfaceStatus = { tokenNames = {} }
 local cfg = {
+	interface = {
+		menuKey = "",
+		showStatus = false,
+		fpsLimit = 0,
+	},
 	vars = {
 		walkspeedenabled = false,
 		walkspeed = 45,
@@ -1089,14 +1095,14 @@ end
 
 stopMovement = function()
 	local humanoid = getHumanoid()
+	local rootPart = getRootPart()
 
-	if humanoid.health ~= 0 then
-		local rootPart = getRootPart()
-		humanoid:MoveTo(rootPart.Position)
-
+	if humanoid and rootPart and humanoid.Health > 0 then
 		if cfg.vars.movement ~= "Tween" then
 			state.break1 = true
+			humanoid:Move(Vector3.zero, false)
 		else
+			humanoid:MoveTo(rootPart.Position)
 			for _, child in ipairs(rootPart:GetChildren()) do
 				if child.ClassName == "AlignPosition" or child.ClassName == "AlignOrientation" then
 					child:Destroy()
@@ -2361,6 +2367,69 @@ do
 		close.Position = UDim2.new(1, -32, 0, 0)
 		close.Parent = clone
 		close.MouseButton1Click:Connect(function() ImageLabel.Visible = false; launcher.Visible = true end)
+		local status = Instance.new("TextButton")
+		status.Name = "AtlasStatus"
+		status.Size = UDim2.fromOffset(208, 48)
+		status.Position = UDim2.new(1, -224, 1, -66)
+		status.BackgroundColor3 = launcher.BackgroundColor3
+		status.TextColor3 = close.TextColor3
+		status.Font = Enum.Font.GothamBold
+		status.TextSize = 12
+		status.TextWrapped = true
+		status.Visible = cfg.interface.showStatus == true
+		status.Parent = ScreenGui
+		rounding:Clone().Parent = status
+		local collapsed = false
+		local statusPointer
+		local statusStart
+		local statusPosition
+		local statusDragged = false
+		status.InputBegan:Connect(function(input)
+			if statusPointer or (input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch) then return end
+			statusPointer = input
+			statusStart = input.Position
+			statusPosition = status.Position
+			statusDragged = false
+		end)
+		connections:Add("atlasStatusDrag", UserInputService.InputChanged:Connect(function(input)
+			if not statusPointer then return end
+			local isMouseDrag = statusPointer.UserInputType == Enum.UserInputType.MouseButton1 and input.UserInputType == Enum.UserInputType.MouseMovement
+			if not isMouseDrag and input ~= statusPointer then return end
+			local delta = input.Position - statusStart
+			if not statusDragged and delta.Magnitude < 5 then return end
+			statusDragged = true
+			status.Position = statusPosition + UDim2.fromOffset(delta.X, delta.Y)
+		end))
+		connections:Add("atlasStatusDragEnd", UserInputService.InputEnded:Connect(function(input)
+			if input == statusPointer then statusPointer = nil end
+		end))
+		status.Activated:Connect(function()
+			if statusDragged then return end
+			collapsed = not collapsed
+			status.Size = UDim2.fromOffset(208, collapsed and 26 or 48)
+		end)
+		threads:Add("AtlasStatusHUD", function()
+			while status.Parent do
+				status.Visible = cfg.interface.showStatus == true
+				local target = interfaceStatus.targetUntil and os.clock() < interfaceStatus.targetUntil and interfaceStatus.target
+				status.Text = collapsed and "Show Status  +" or ("Field: " .. (interfaceStatus.field or "—") .. "\nTarget: " .. (target or "—"))
+				task.wait(0.3)
+			end
+		end)
+		connections:Add("atlasMenuKey", UserInputService.InputBegan:Connect(function(input, processed)
+			if input.UserInputType == Enum.UserInputType.Keyboard and interfaceStatus.captureMenuKey then
+				if UserInputService:GetFocusedTextBox() or input.KeyCode == Enum.KeyCode.Unknown then return end
+				local capture = interfaceStatus.captureMenuKey
+				interfaceStatus.captureMenuKey = nil
+				capture(input.KeyCode)
+				return
+			end
+			if processed or UserInputService:GetFocusedTextBox() then return end
+			if input.UserInputType == Enum.UserInputType.Keyboard and input.KeyCode.Name == cfg.interface.menuKey then
+				ImageLabel.Visible = not ImageLabel.Visible
+				launcher.Visible = not ImageLabel.Visible
+			end
+		end))
 		local dragged = false
 		local pointerStart
 		launcher.InputBegan:Connect(function(input)
@@ -2983,10 +3052,12 @@ do
 					end
 				end
 
-				textBoxApi.Set = function(text2)
+				textBoxApi.Set = function(text2, silent)
 					if text2 then
 						textBox.Text = text2
-						callback(text2)
+						if not silent then
+							callback(text2)
+						end
 					end
 				end
 
@@ -2997,6 +3068,7 @@ do
 			folderApi.AddDropdown = function(dropdownTitle, items, itemsAreKeyed, callback, configSource, configKey, options)
 				local isOpen = false
 				local selected = {}
+				local renderSelection = {}
 				local dropdownApi = {}
 				local clone5 = uiParts.dropdown:Clone()
 
@@ -3173,8 +3245,7 @@ do
 							end
 						end)
 					else
-						TextButton3.MouseButton1Click:Connect(function()
-							selected[itemName] = not selected[itemName]
+						renderSelection[itemName] = function()
 							local text = selected[itemName]
 
 							if text then
@@ -3187,6 +3258,11 @@ do
 							if ImageLabel5 then
 								ImageLabel5.Position = UDim2.new(0, selected[itemName] and 20 or 5, 0.5, -7.5)
 							end
+						end
+
+						TextButton3.MouseButton1Click:Connect(function()
+							selected[itemName] = not selected[itemName]
+							renderSelection[itemName]()
 
 							local newSelection = {}
 
@@ -3436,6 +3512,25 @@ do
 				dropdowns[dropdownApi] = true
 				table.insert(fieldClones, { dropdownTitle, clone })
 
+				if multiple and configTable and (field or planter) then
+					folderApi.AddButton(field and "Uncheck All Fields" or "Uncheck All Planters", function()
+						local previous = configTable[configKey]
+						local nextSelection = {}
+						for itemName, render in pairs(renderSelection) do
+							selected[itemName] = false
+							render()
+							if blacklist then
+								nextSelection[itemName] = true
+							end
+						end
+						configTable[configKey] = nextSelection
+						saveConfig()
+						if callback then
+							callback(nextSelection, previous)
+						end
+					end, options.Width or 200)
+				end
+
 				return dropdownApi
 			end
 
@@ -3505,6 +3600,37 @@ do
 				sliderApi.SetTitle = function(newTitle)
 					title2.Text = "   " .. newTitle
 				end
+
+				local numberInput = Instance.new("TextBox")
+				numberInput.Name = "NumberInput"
+				numberInput.AnchorPoint = value.AnchorPoint
+				numberInput.Position = value.Position
+				numberInput.Size = value.Size
+				numberInput.BackgroundTransparency = 1
+				numberInput.TextColor3 = value.TextColor3
+				numberInput.TextSize = value.TextSize
+				numberInput.FontFace = value.FontFace
+				numberInput.TextXAlignment = value.TextXAlignment
+				numberInput.ClearTextOnFocus = false
+				numberInput.MultiLine = false
+				numberInput.ZIndex = math.max(value.ZIndex, button.ZIndex + 1)
+				numberInput.Text = value.Text
+				numberInput.Parent = clone5
+				value.Visible = false
+
+				value:GetPropertyChangedSignal("Text"):Connect(function()
+					if not numberInput:IsFocused() then
+						numberInput.Text = value.Text
+					end
+				end)
+
+				numberInput.FocusLost:Connect(function()
+					local entered = tonumber(numberInput.Text)
+					if entered and entered == entered and math.abs(entered) < math.huge then
+						sliderApi.Set(entered)
+					end
+					numberInput.Text = value.Text
+				end)
 
 				if configSource then
 					local storedValue = configTable[configKey]
@@ -45209,6 +45335,11 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 	end
 
 	reportStatus = function(laststatus, lastfield)
+		if lastfield then
+			interfaceStatus.field = lastfield
+		elseif laststatus and laststatus ~= 1 then
+			interfaceStatus.field = nil
+		end
 		if not (not cfg.webhook.graph and not cfg.webhook.dashboard or not discord.hourstart) then
 			if not (not laststatus or discord.laststatus == laststatus) then
 				local hourstart = discord.hourstart
@@ -51843,15 +51974,27 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 			getHumanoid():MoveTo(token.Position)
 			local deadline = os.clock() + 1 + distanceTo(token.Position, true) / getHumanoid().WalkSpeed
 			local now = os.clock()
+			local icon
+			if typeof(token) == "Instance" then
+				local decal = token:FindFirstChild("FrontDecal")
+				icon = decal and decal:IsA("Decal") and decal.Texture
+			else
+				icon = token.Icon
+			end
+			local id = type(icon) == "string" and icon:match("%d+")
+			interfaceStatus.target = (id and interfaceStatus.tokenNames[id]) or "Token"
+			interfaceStatus.targetUntil = math.min(deadline, now + 4)
 
 			while true do
 				if not RunService.Heartbeat:Wait() or not ((token.Name == true or token.Parent) and not (distanceTo(token.Position) > 200)) then
+					interfaceStatus.targetUntil = nil
 					return
 				elseif not (not (distanceTo(token.Position, true) < 4) and not (deadline < os.clock()) and not (os.clock() - now > 4)) then
 					break
 				end
 			end
 
+			interfaceStatus.targetUntil = nil
 			tracked.tokenlink[token] = nil
 			tracked.tokens[token] = nil
 			return true
@@ -51859,6 +52002,8 @@ Content-Disposition: form-data; name="file[0]"; filename="image.png"
 
 		collectTarget = function(options)
 			local targetKind, targetObject = pickTarget(options)
+			interfaceStatus.target = targetKind
+			interfaceStatus.targetUntil = targetKind and os.clock() + 2 or nil
 			if targetKind == "Token" then
 				return collectToken(targetObject)
 			end
@@ -64247,6 +64392,7 @@ end)
 
 do
 	local Home = controls.home.AddFolder("Home")
+	Home.AddSwitch("Show Status", nil, cfg.interface, "showStatus")
 	local uptimeLabel = Home.AddLabel("Uptime: 00:00:00")
 	local serverUptimeLabel = Home.AddLabel("Server Uptime: " .. formatTime(workspace.ServerTime.Value))
 	Home.AddHorizontalAlignment()
@@ -64869,6 +65015,9 @@ local combinedIconIds = {}
                         end)
                     end
                 end
+				for name, id in pairs(combinedIconIds) do
+					interfaceStatus.tokenNames[tostring(id)] = name
+				end
 				farmFolder.AddDropdown("Priority Tokens", combinedIconIds, true, function(n)
 					for name,id in pairs(combinedIconIds) do tokenPriority.autofarm[id]=n[name] and true or nil end
 					for G, u in pairs(buffIconIds) do
@@ -67222,6 +67371,28 @@ more accurate dodging]],
                 end
                 do
                     local legacy=config.AddFolder("Settings",true)
+                    local menuKeyLabel = legacy.AddLabel("")
+                    local function refreshMenuKey()
+                        local key = cfg.interface.menuKey
+                        menuKeyLabel.Text = "Menu hotkey: " .. (key ~= "" and key or "Not set")
+                    end
+                    refreshMenuKey()
+                    legacy.AddButton("Set Menu Hotkey", function()
+                        menuKeyLabel.Text = "Press a key (Esc to cancel)"
+                        interfaceStatus.captureMenuKey = function(key)
+                            if key ~= Enum.KeyCode.Escape then
+                                cfg.interface.menuKey = key.Name
+                                saveConfig()
+                            end
+                            refreshMenuKey()
+                        end
+                    end)
+                    legacy.AddButton("Clear Menu Hotkey", function()
+                        interfaceStatus.captureMenuKey = nil
+                        cfg.interface.menuKey = ""
+                        saveConfig()
+                        refreshMenuKey()
+                    end)
                     local name="Config 1"
                     legacy.AddTextBox("Config name",function(value) name=tostring(value) end,name,true)
                     local function validName() return name~="" and not name:find('[%c/\\:*?"<>|]') and name~="default" end
@@ -67255,6 +67426,34 @@ more accurate dodging]],
 				local Debug = debug_.AddFolder("Debug")
 				local antiLagFolder = debug_.AddFolder("Anti Lag", true)
 				local detectedFolder = debug_.AddFolder("Detected Features")
+
+				do
+					local fpsStatus = Debug.AddLabel("FPS limit: not set")
+					local function applyFpsLimit(input, restoring)
+						local fps = tonumber(input)
+						if not fps or fps ~= fps or math.abs(fps) == math.huge then
+							fpsStatus.Text = "Enter an FPS limit from 15 to 240"
+							return
+						end
+						fps = math.clamp(math.floor(fps), 15, 240)
+						if type(setfpscap) ~= "function" then
+							fpsStatus.Text = "FPS limit unavailable in this client"
+							return
+						end
+						if not pcall(setfpscap, fps) then
+							fpsStatus.Text = "Could not apply FPS limit"
+							return
+						end
+						cfg.interface.fpsLimit = fps
+						if not restoring then
+							saveConfig()
+						end
+						fpsStatus.Text = "FPS limit: " .. fps
+					end
+					local savedFps = tonumber(cfg.interface.fpsLimit) or 0
+					Debug.AddTextBox("FPS limit (15–240)", applyFpsLimit, savedFps > 0 and tostring(savedFps) or "", true, { Clear = false })
+					if savedFps > 0 then applyFpsLimit(savedFps, true) end
+				end
 
 				Debug.AddSwitch("Anonymous Mode", function(enabled)
 					if not state.hive then
