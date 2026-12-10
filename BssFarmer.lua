@@ -65008,6 +65008,10 @@ more accurate dodging]],
                     rounded(input,8)
                     local reset=button(header,"",UDim2.fromOffset(30,30)); reset.Position=UDim2.new(1,-68,0,3); arrows(reset)
                     local add=button(header,"+",UDim2.fromOffset(30,30)); add.Position=UDim2.new(1,-32,0,3)
+                    local importRow=create("Frame",{Size=UDim2.new(1,0,0,34),BackgroundTransparency=1},box)
+                    local importInput=create("TextBox",{Size=UDim2.new(1,-82,1,0),Text="",PlaceholderText="Вставь код конфига",Font=Enum.Font.GothamBold,TextSize=10,TextColor3=Color3.fromRGB(235,241,255),PlaceholderColor3=Color3.fromRGB(151,170,198),BackgroundColor3=Color3.fromRGB(18,28,49),BorderSizePixel=0,ClearTextOnFocus=false},importRow)
+                    rounded(importInput,8)
+                    local importButton=button(importRow,"Добавить",UDim2.fromOffset(78,34)); importButton.Position=UDim2.new(1,-78,0,0); importButton.TextSize=10
                     local rows={}
                     local nickname=create("TextBox",{Size=UDim2.new(1,0,0,30),Text=localPlayer.Name,PlaceholderText="Roblox username",Font=Enum.Font.GothamBold,TextSize=11,TextColor3=Color3.fromRGB(235,241,255),BackgroundColor3=Color3.fromRGB(18,28,49),BorderSizePixel=0,ClearTextOnFocus=false},box)
                     rounded(nickname,8)
@@ -65033,7 +65037,7 @@ more accurate dodging]],
                             rounded(row,8); table.insert(rows,row)
                             local load=button(row,name=="Preset 1" and "Config 1" or name,UDim2.new(1,-78,1,0)); load.TextSize=11
                             row.Size=UDim2.new(1,0,0,70)
-                            load.Size=UDim2.new(1,-78,0,36)
+                            load.Size=UDim2.new(1,-112,0,36)
                             local bind=button(row,"Bind to username",UDim2.new(1,-12,0,26)); bind.Position=UDim2.fromOffset(6,39); bind.TextSize=10
                             bind.MouseButton1Click:Connect(function()
                                 local nick=nickname.Text:match("^%s*(.-)%s*$")
@@ -65041,7 +65045,14 @@ more accurate dodging]],
                                 writefile("atlas-"..nick..".json",name..".json")
                                 bind.Text="Bound: "..nick
                             end)
-                            local overwrite=button(row,"",UDim2.fromOffset(29,29)); overwrite.Position=UDim2.new(1,-68,0,5); arrows(overwrite)
+                            local overwrite=button(row,"",UDim2.fromOffset(29,29)); overwrite.Position=UDim2.new(1,-102,0,5); arrows(overwrite)
+                            local copy=button(row,"Copy",UDim2.fromOffset(32,29)); copy.Position=UDim2.new(1,-68,0,5); copy.TextSize=9
+                            copy.MouseButton1Click:Connect(function()
+                                local ok,data=pcall(function() return HttpService:JSONDecode(readfile("atlas/"..name..".json")) end)
+                                if not ok or type(data)~="table" then ui.Notify("Config","Не удалось прочитать конфиг"); return end
+                                local copied=pcall(function() setclipboard(HttpService:JSONEncode({name=name,config=data})) end)
+                                ui.Notify("Config",copied and "Конфиг скопирован" or "Не удалось скопировать конфиг")
+                            end)
                             local remove=button(row,"",UDim2.fromOffset(29,29)); remove.Position=UDim2.new(1,-34,0,5)
                             create("Frame",{Position=UDim2.fromOffset(9,10),Size=UDim2.fromOffset(11,13),BackgroundTransparency=1,BorderSizePixel=0},remove)
                             local bin=create("Frame",{Position=UDim2.fromOffset(9,11),Size=UDim2.fromOffset(11,12),BackgroundColor3=Color3.fromRGB(235,241,255),BorderSizePixel=0},remove); rounded(bin,2)
@@ -65060,34 +65071,21 @@ more accurate dodging]],
                         writefile("atlas/"..name..".json",HttpService:JSONEncode(cfg))
                         input.Text=""; render()
                     end)
-                    render()
-                end
-                do
-                    local legacy=config.AddFolder("Settings",true)
-                    local name="Config 1"
-                    legacy.AddTextBox("Config name",function(value) name=tostring(value) end,name,true)
-                    local function validName() return name~="" and not name:find('[%c/\\:*?"<>|]') and name~="default" end
-                    legacy.AddButton("Save Config",function()
-                        if validName() then writefile("atlas/"..name..".json",HttpService:JSONEncode(cfg)) end
-                    end)
-                    legacy.AddButton("Autoload For Username",function()
-                        if validName() and isfile("atlas/"..name..".json") then writefile("atlas-"..localPlayer.Name..".json",name..".json") end
-                    end)
-                    legacy.AddButton("Export Config To Clipboard",function() setclipboard(HttpService:JSONEncode(cfg)) end)
-                    legacy.AddTextBox("Import config JSON",function(value)
-                        local ok,data=pcall(HttpService.JSONDecode,HttpService,value)
-                        if ok and type(data)=="table" then mergeTable(cfg,data);saveConfig();ui.Notify("Config","Imported; reload Atlas to refresh all controls") end
-                    end,"",true)
-                    legacy.AddTextBox("Rename selected config to",function(value)
-                        local target=tostring(value)
-                        if validName() and target~="" and not target:find('[%c/\\:*?"<>|]') and isfile("atlas/"..name..".json") and not isfile("atlas/"..target..".json") then
-                            writefile("atlas/"..target..".json",readfile("atlas/"..name..".json"))
-                            local binding="atlas-"..localPlayer.Name..".json"
-                            if isfile(binding) and readfile(binding)==name..".json" then writefile(binding,target..".json") end
-                            delfile("atlas/"..name..".json")
-                            name=target
+                    importButton.MouseButton1Click:Connect(function()
+                        local ok,payload=pcall(HttpService.JSONDecode,HttpService,importInput.Text)
+                        if not ok or type(payload)~="table" or type(payload.name)~="string" or type(payload.config)~="table" then
+                            ui.Notify("Config","Неверный код конфига"); return
                         end
-                    end,"",true)
+                        local name=payload.name:match("^%s*(.-)%s*$")
+                        if name=="" or #name>50 or name:find('[%c/\\:*?"<>|]') or name=="default" or name=="bss-current" then
+                            ui.Notify("Config","Недопустимое название конфига"); return
+                        end
+                        if isfile("atlas/"..name..".json") then ui.Notify("Config","Конфиг с таким именем уже существует"); return end
+                        local saved=pcall(function() writefile("atlas/"..name..".json",HttpService:JSONEncode(payload.config)) end)
+                        if not saved then ui.Notify("Config","Не удалось сохранить конфиг"); return end
+                        importInput.Text=""; render(); ui.Notify("Config","Конфиг добавлен: "..name)
+                    end)
+                    render()
                 end
                 Settings.Toggle(true, true)
 			end
