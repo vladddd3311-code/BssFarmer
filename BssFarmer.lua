@@ -1609,7 +1609,7 @@ do
 		end
 	end))
 
-	local title = "ATLAS v1.3"
+	local title = "Atlas 1.0"
 	local uicolor = _G.uicolor and _G.uicolor or Color3.fromRGB(41, 74, 122)
 	local isDesktop = ScreenGui.AbsoluteSize.X >= 850 and ScreenGui.AbsoluteSize.Y >= 500
 
