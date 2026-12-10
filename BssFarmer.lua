@@ -2,7 +2,6 @@
 
 if _G.loading then return end
 _G.loading = true
-if not getthreadidentity or getthreadidentity()<8 then return(cloneref and cloneref(game:GetService("StarterGui")) or game:GetService("StarterGui")):SetCore("SendNotification",{Title="Warning",Text="Your executor is not supported.",Duration=10})end
 
 
 while not game:IsLoaded() do
@@ -17,15 +16,25 @@ local VirtualInputManager = getService("VirtualInputManager")
 local ReplicatedStorage = getService("ReplicatedStorage")
 local UserInputService = getService("UserInputService")
 local TeleportService = getService("TeleportService")
-local localPlayer = getService("Players").LocalPlayer
+local Players = getService("Players")
+local localPlayer = Players.LocalPlayer
+while not localPlayer do
+	Players:GetPropertyChangedSignal("LocalPlayer"):Wait()
+	localPlayer = Players.LocalPlayer
+end
+local playerGui = localPlayer:WaitForChild("PlayerGui")
 local TweenService = getService("TweenService")
 local HttpService = getService("HttpService")
 local VirtualUser = getService("VirtualUser")
 local RunService = getService("RunService")
 local Lighting = getService("Lighting")
 
-while not localPlayer.PlayerGui:FindFirstChild("LoadingScreenGui") or localPlayer.PlayerGui.LoadingScreenGui.LoadingMessage.Visible do
-	RunService.Heartbeat:Wait()
+local loadingScreen = playerGui:WaitForChild("LoadingScreenGui", 5)
+if loadingScreen then
+	local loadingMessage = loadingScreen:FindFirstChild("LoadingMessage")
+	while loadingMessage and loadingMessage.Parent and loadingMessage.Visible do
+		RunService.Heartbeat:Wait()
+	end
 end
 
 -- Atlas external services and Hive Hub have been removed.
@@ -1024,12 +1033,12 @@ gameApi.SetupSecureCall = function()
 			threadCount += 1
 
 			threads.list[threadCount] = task.spawn(function(...)
-				setthreadidentity(5)
-
 				Z, p = pcall(function(...)
+					if type(setthreadidentity) == "function" then
+						setthreadidentity(5)
+					end
 					return table.pack(n(...))
 				end, ...)
-
 				q = true
 			end, ...)
 
@@ -1046,36 +1055,50 @@ gameApi.SetupSecureCall = function()
 	end
 end
 
+local function setupRequire(module)
+    if type(getthreadidentity) ~= "function" or type(setthreadidentity) ~= "function" then
+        return require(module)
+    end
+    local identity = getthreadidentity()
+    local changed, changeError = pcall(setthreadidentity, 2)
+    if not changed then error("Cannot switch identity for " .. module:GetFullName() .. ": " .. tostring(changeError)) end
+    local ok, result = pcall(require, module)
+    local restored, restoreError = pcall(setthreadidentity, identity)
+    if not restored then error("Cannot restore identity: " .. tostring(restoreError)) end
+    if not ok then error("Cannot load " .. module:GetFullName() .. ": " .. tostring(result)) end
+    return result
+end
+
 gameApi.Setup = function(api)
 	api.Events = ReplicatedStorage.Events
-	api.Badges = require(ReplicatedStorage.Badges)
-	api.ItemPackages = require(ReplicatedStorage.ItemPackages)
-	api.ClientStatCache = require(ReplicatedStorage.ClientStatCache)
-	api.CyclingShopTools = require(ReplicatedStorage.ShopTools.CyclingShopTools)
-	api.StickerStack = require(ReplicatedStorage.StickerStack)
-	api.Quests = require(ReplicatedStorage.Quests)
-	api.BuffTile = require(ReplicatedStorage.Gui.TileDisplay.BuffTile).GetBuffTile
-	api.MemoryMatch = require(ReplicatedStorage.Gui.MemoryMatch).RegisterTileSelected
-	api.LocalCollect = require(ReplicatedStorage.Collectors.LocalCollect).Run
-	api.LocalPlanters = require(ReplicatedStorage.LocalPlanters).CheckForNearbyHarvestablePlanters
-	api.MemoryMatchManager = require(ReplicatedStorage.MemoryMatchManager).SetActiveGame
-	api.ClientMonsterTools = require(ReplicatedStorage.ClientMonsterTools).GetSpawnerCooldown
-	api.RoboBearGuiClose = require(ReplicatedStorage.Gui.RoboBearGui).ClosePromptBox
-	api.GateManager = require(ReplicatedStorage.GateManager).UpdateGateColors
-	api.Blender = require(ReplicatedStorage.BlenderRecipes).Get
-	api.EggTypes = require(ReplicatedStorage.EggTypes).GetTypes
-	api.StatReqs = require(ReplicatedStorage.StatReqs).Check
-	api.BeeMutations = require(ReplicatedStorage.BeeStats.BeeMutations)
-	api.Amulets = require(game.ReplicatedStorage.Amulets).ModsDescription
-	api.StatModifiers = require(ReplicatedStorage.StatModifiers).Description
-	api.BeeStatMods = require(ReplicatedStorage.BeeStats.BeeStatMods).GetType
-	api.WaxTypes = require(game.ReplicatedStorage.WaxTypes).ByID
+	api.Badges = setupRequire(ReplicatedStorage.Badges)
+	api.ItemPackages = setupRequire(ReplicatedStorage.ItemPackages)
+	api.ClientStatCache = setupRequire(ReplicatedStorage.ClientStatCache)
+	api.CyclingShopTools = setupRequire(ReplicatedStorage.ShopTools.CyclingShopTools)
+	api.StickerStack = setupRequire(ReplicatedStorage.StickerStack)
+	api.Quests = setupRequire(ReplicatedStorage.Quests)
+	api.BuffTile = setupRequire(ReplicatedStorage.Gui.TileDisplay.BuffTile).GetBuffTile
+	api.MemoryMatch = setupRequire(ReplicatedStorage.Gui.MemoryMatch).RegisterTileSelected
+	api.LocalCollect = setupRequire(ReplicatedStorage.Collectors.LocalCollect).Run
+	api.LocalPlanters = setupRequire(ReplicatedStorage.LocalPlanters).CheckForNearbyHarvestablePlanters
+	api.MemoryMatchManager = setupRequire(ReplicatedStorage.MemoryMatchManager).SetActiveGame
+	api.ClientMonsterTools = setupRequire(ReplicatedStorage.ClientMonsterTools).GetSpawnerCooldown
+	api.RoboBearGuiClose = setupRequire(ReplicatedStorage.Gui.RoboBearGui).ClosePromptBox
+	api.GateManager = setupRequire(ReplicatedStorage.GateManager).UpdateGateColors
+	api.Blender = setupRequire(ReplicatedStorage.BlenderRecipes).Get
+	api.EggTypes = setupRequire(ReplicatedStorage.EggTypes).GetTypes
+	api.StatReqs = setupRequire(ReplicatedStorage.StatReqs).Check
+	api.BeeMutations = setupRequire(ReplicatedStorage.BeeStats.BeeMutations)
+	api.Amulets = setupRequire(game.ReplicatedStorage.Amulets).ModsDescription
+	api.StatModifiers = setupRequire(ReplicatedStorage.StatModifiers).Description
+	api.BeeStatMods = setupRequire(ReplicatedStorage.BeeStats.BeeStatMods).GetType
+	api.WaxTypes = setupRequire(game.ReplicatedStorage.WaxTypes).ByID
 	local activatables = ReplicatedStorage.Activatables
-	api.Hives = require(activatables.Hives).ButtonEffect
-	api.NPCs = require(activatables.NPCs).ButtonEffect
-	api.Shops = require(activatables.Shops).ButtonEffect
-	api.Toys = require(activatables.Toys).ButtonEffect
-	api.ToysText = require(activatables.Toys).ButtonText
+	api.Hives = setupRequire(activatables.Hives).ButtonEffect
+	api.NPCs = setupRequire(activatables.NPCs).ButtonEffect
+	api.Shops = setupRequire(activatables.Shops).ButtonEffect
+	api.Toys = setupRequire(activatables.Toys).ButtonEffect
+	api.ToysText = setupRequire(activatables.Toys).ButtonText
 	secureCall(api.LocalCollect)
 
 	if type(debug.getupvalue(api.LocalPlanters, 1)) ~= "table" then
@@ -62555,26 +62578,32 @@ if isfile("atlasplanters-" .. localPlayer.Name .. ".json") then
 	end
 end
 
-local setupAttempts = 0
-
-while not (not (setupAttempts < 5) or not (not pcall(gameApi.SetupSecureCall) or not pcall(gameApi.Setup, gameApi))) do
-	task.wait(0.1)
-	setupAttempts += 1
+local setupError
+local setupOk = false
+for attempt = 1, 5 do
+    local secureOk, secureError = pcall(gameApi.SetupSecureCall)
+    if secureOk then
+        local apiOk, apiError = pcall(gameApi.Setup, gameApi)
+        if apiOk then
+            setupOk = true
+            break
+        end
+        setupError = apiError
+    else
+        setupError = secureError
+    end
+    task.wait(0.1)
 end
-
-if setupAttempts == 5 then
-	local StarterGui = getService("StarterGui")
-	return StarterGui:SetCore("SendNotification", { Title = "Warning", Text = "Your executor is not supported.", Duration = 10 })
+if not setupOk then
+    local detail = tostring(setupError or "unknown error")
+    warn("[Atlas] Initialization failed: " .. detail)
+    ui.Notify("Atlas setup error", detail)
+    _G.loading = nil
+    return
 end
 
 do
-	local playerStats = gameApi:Cache()
-	local userId = playerStats.UserId
-	local loadTime = playerStats.LoadTime
-	if not userId or tonumber(tostring(userId)) ~= userId or not (not (userId <= 0) and not (not loadTime or tonumber(tostring(loadTime)) ~= loadTime or not (not (loadTime < 1.7e9) and not (loadTime > 2e9 or not (not isfunctionhooked(os.time) and not isfunctionhooked(os.date) and not isfunctionhooked(gameApi.ClientStatCache.Get)))))) then
-		return
-	end
-
+	local userId = localPlayer.UserId
 	if localPlayer.UserId and localPlayer.UserId > 0 and userId == localPlayer.UserId then
 		local userId2 = localPlayer.UserId
 
@@ -62593,6 +62622,9 @@ do
 			end
 
 			_G.loading = nil
+			task.delay(15, function()
+				if cfg and not localPlayer:FindFirstChild("Honeycomb") then ui.Notify("Atlas", "Waiting for hive. Claim a hive manually.") end
+			end)
 			claimHive()
 			if not cfg then
 				return
