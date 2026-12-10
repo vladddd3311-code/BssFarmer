@@ -74,6 +74,7 @@ local cfg = {
 		autopopstar = true,
 		autogummystar = true,
 		autoxflame = false,
+		xflametokens = 0,
 		autoscorchingstar = true,
 		scorchingscore = 0,
 		autoguidingstar = false,
@@ -160,6 +161,7 @@ local cfg = {
 		polarbear = false,
 	},
 	antilag = {
+		honeytokens = false,
 		tokens = false,
 		particles = false,
 		precise = false,
@@ -336,6 +338,7 @@ local cfg = {
 	},
 	memorymatch = { blacklist = false, basic = false, mega = false, night = false, extreme = false },
 	misc = {
+		noleavemenu = false,
 		autorejoin2 = false,
 		anonymous = false,
 		mobiletoggle = false,
@@ -575,6 +578,11 @@ local cfg = {
 		maintain = false,
 	},
 	toys = {
+		progamulet = false,
+		progamuletreroll = false,
+		progamuletrolls = 5,
+		progamuletcount = 0,
+		progpassive = false,
 		enabled = false,
 		interrupt = true,
 		intwhitelist = false,
@@ -1409,7 +1417,7 @@ end
 local ScreenGui = Instance.new("ScreenGui")
 local mobileToggleButton, controls, currentField, position, currentFieldName, vector, availableFields, setField, getFieldAt, isPathClear
 local randomFieldPosition, updateAvailableFields, tracked, watchBalloons, watchClouds, watchDupedTokens, watchStations, watchAlerts, watchFlames, watchFlowers
-local watchBlooms, watchNpcBees, watchRbcMobs, findMeteor
+local watchBlooms, watchNpcBees, watchRbcMobs, findMeteor, tokenSys
 
 do
 	ScreenGui.ScreenInsets = Enum.ScreenInsets.None
@@ -5118,6 +5126,26 @@ do
 			end
 		end)
 		theme.opacity=0.4
+		background.AddTextBox("Background Image ID", function(value)
+			local id = tostring(value):match("^%s*(%d+)%s*$")
+			if id then
+				updateImage("rbxassetid://" .. id)
+			elseif value == "" then
+				updateImage("")
+			else
+				ui.Notify("Background", "Enter a numeric Roblox image ID")
+			end
+		end, "", true)
+		local titleBar = window:FindFirstChild("Bar")
+		local titleLabel = titleBar and titleBar:FindFirstChild("Title")
+		background.AddTextBox("Title Bar Text", function(value)
+			theme.title = tostring(value)
+			if titleLabel then titleLabel.Text = theme.title ~= "" and theme.title or "ATLAS v1.3" end
+			persist()
+		end, theme.title or "", true)
+		if titleLabel and type(theme.title) == "string" and theme.title ~= "" then
+			titleLabel.Text = theme.title
+		end
 		background.Toggle(true)
 		local function picker(title,key)
 			local folder=controls.theme.AddFolder(title)
@@ -5584,33 +5612,13 @@ do
 	}
 
 	if workspace:FindFirstChild("Collectibles") then
-		local function v69(target)
-			local distance = distanceTo(target)
-			local tween = TweenService:Create(getRootPart(), TweenInfo.new(distance / 200, Enum.EasingStyle.Linear, Enum.EasingDirection.Out), { CFrame = CFrame.new(target) })
-			stopMovement()
-			logger.log("Collecting rare item")
-			state.fasttween = true
-			tween:Play()
-			tween.Completed:Wait()
-			task.wait(distance > 200 and 0.3 or 0.1)
-			state.fasttween = nil
-		end
-
+		-- Tokens are tracked from CollectibleEvent (tokenSys.install). These listeners are only a fallback for when that hook fails.
 		connections:Add("collectibles", workspace.Collectibles.ChildAdded:Connect(function(n)
-			local u = n.FrontDecal.Texture
-
-			if cfg.detected.fastraretween and not state.stop and not state.fasttween and not state.stopfasttween and (state.rares[string.match(u, "%d+")] or state.rares.Sticker and n:FindFirstChild("Spots")) then
-				v69(n.Position)
-			elseif u == "rbxassetid://1629547638" then
-				tracked.tokenlink[n] = true
-			else
-				tracked.tokens[n] = true
-			end
+			tokenSys.fallbackAdded(n)
 		end))
 
 		connections:Add("collectibles2", workspace.Collectibles.ChildRemoved:Connect(function(n)
-			tracked.tokenlink[n] = nil
-			tracked.tokens[n] = nil
+			tokenSys.fallbackRemoved(n)
 		end))
 	end
 
@@ -7090,11 +7098,587 @@ local function setJumpPaths(enable)
 end
 
 local tweenTo
-local goTo, goToField, buffs, pickBoostedField, tokenFilter, memoryMatch, handleAmuletPopup, autoStarAmulet, autoMoonAmulet, skipDialog
+local goTo, goToField, buffs, pickBoostedField, tokenFilter, memoryMatch, handleAmuletPopup, autoStarAmulet, autoMoonAmulet, skipDialog, progStarAmulet
 local closePopups, claimHive, autoGiftedBasic, autoMutations, autoRoyalJelly, reportStatus, useToyTimed, farmState, nextMoveTime, tokenPriority
 local patterns, pickTarget, collectObject, collectTarget, farmStep, walkPattern, farmFor, setFacing, equipAccessory, equipCollector
 local getAggroMobs, findPlanter, planterRewards, useItems, doAntChallenge, windShrine, useBlender, useDispensers, bagPercent, shouldConvert
 local convertHoney, nightMemoryMatch
+
+-- ============================================================================
+-- Token collection (ported from Atlas v1.2)
+--  * tokens are tracked from the game's CollectibleEvent (position/icon/duration), per field and per category,
+--    instead of watching Collectibles parts
+--  * selection: token links > priority tokens (low buffs, rainbow, sprout/autofarm) > nearest token
+--  * collection: walks straight at the token with Humanoid:Move + stuck detection
+-- ============================================================================
+tokenSys = {
+	field = {},
+	map = {},
+	zones = nil,
+	hooked = false,
+	hookTried = false,
+}
+
+do
+	local LINK_ICON = "rbxassetid://1629547638"
+	local TREAT_ICONS = {
+		["rbxassetid://1472135114"] = true,
+		["rbxassetid://2028574353"] = true,
+	}
+	local BUFF_ICONS = {
+		["rbxassetid://1629649299"] = "Focus",
+		["rbxassetid://1472256444"] = "Baby Love",
+		["rbxassetid://4097473201"] = "Dark Heat",
+		["http://www.roblox.com/asset/?id=253828517"] = "Melody",
+		["http://www.roblox.com/asset/?id=4528208186"] = "Flame Fuel",
+		["rbxassetid://8173559749"] = "Precision",
+		["rbxassetid://1442859163"] = "Red Boost",
+		["rbxassetid://1442863423"] = "Blue Boost",
+	}
+
+	local function newFieldTable()
+		return {
+			token = {},
+			bufftoken = {},
+			priotoken = {},
+			priotokenloot = {},
+			treattoken = {},
+			tokenlink = {},
+		}
+	end
+
+	tokenSys.field.none = newFieldTable()
+
+	-- Bounding boxes used to work out which field a token spawned in (no raycast needed)
+	local function buildZones()
+		local zones = {}
+		local folder = workspace:FindFirstChild("FlowerZones")
+
+		if folder then
+			for _, zone in ipairs(folder:GetChildren()) do
+				if zone:IsA("BasePart") then
+					local size = zone.Size
+					local extent = Vector3.new(size.X * 0.5 + 5, size.Y * 0.5 + 100, size.Z * 0.5 + 5)
+
+					if zone.Name == "Clover Field" then
+						extent -= Vector3.new(5, 0, 0)
+					elseif zone.Name == "Blue Flower Field" then
+						extent -= Vector3.new(0, 0, 5)
+					elseif zone.Name == "Stump Field" then
+						extent -= Vector3.new(10, 0, 10)
+					elseif zone.Name == "Pepper Patch" then
+						extent += Vector3.new(0, 0, 10)
+					end
+
+					table.insert(zones, { name = zone.Name, min = zone.Position - extent, max = zone.Position + extent })
+
+					if not tokenSys.field[zone.Name] then
+						tokenSys.field[zone.Name] = newFieldTable()
+					end
+				end
+			end
+		end
+
+		tokenSys.zones = zones
+	end
+
+	function tokenSys.fieldAt(point)
+		if not tokenSys.zones then
+			buildZones()
+		end
+
+		for _, zone in ipairs(tokenSys.zones) do
+			local min, max = zone.min, zone.max
+
+			if point.X >= min.X and point.X <= max.X and point.Y >= min.Y and point.Y <= max.Y and point.Z >= min.Z and point.Z <= max.Z then
+				return zone.name
+			end
+		end
+
+		return "none"
+	end
+
+	function tokenSys.remove(id)
+		local info = tokenSys.map[id]
+
+		if info then
+			tokenSys.map[id] = nil
+			local fieldTable = tokenSys.field[info.field]
+
+			if fieldTable then
+				fieldTable[info.cat1][id] = nil
+
+				if info.cat2 then
+					fieldTable[info.cat2][id] = nil
+				end
+			end
+		end
+	end
+
+	function tokenSys.clear()
+		tokenSys.map = {}
+
+		for name in pairs(tokenSys.field) do
+			tokenSys.field[name] = newFieldTable()
+		end
+	end
+
+	-- True when the rare-token fast tween (Teleport To Rares) should grab this token instead of tracking it
+	local function isRare(iconId, rainbow)
+		return cfg.detected.fastraretween and not state.stop and not state.fasttween and not state.stopfasttween and (state.rares[iconId] or (state.rares.Sticker and rainbow)) and true or false
+	end
+
+	function tokenSys.add(data)
+		if not data.Dur or not data.Pos or not data.Icon then
+			return
+		end
+
+		local icon = data.Icon
+		local iconId = string.match(icon, "%d+") or ""
+
+		if isRare(iconId, data.Rainbow) then
+			tokenFilter.TokenSpawn(data)
+			return
+		end
+
+		if not tokenSys.zones then
+			buildZones()
+		end
+
+		local fieldName = tokenSys.fieldAt(data.Pos)
+		local fieldTable = tokenSys.field[fieldName]
+		local entry = { Name = true, ID = data.ID, Position = data.Pos, Icon = icon, Rainbow = data.Rainbow, Field = fieldName, End = os.clock() + data.Dur }
+		local cat1, cat2
+		local prio = tokenPriority or { autofarm = {}, sprout = {} }
+
+		if icon == LINK_ICON then
+			cat1 = "tokenlink"
+		elseif TREAT_ICONS[icon] then
+			cat1 = "treattoken"
+		elseif BUFF_ICONS[icon] then
+			cat1 = "bufftoken"
+			entry.Buff = BUFF_ICONS[icon]
+		elseif data.Rainbow then
+			cat1 = "priotoken"
+			cat2 = "priotokenloot"
+		elseif prio.autofarm[iconId] then
+			cat1 = "priotoken"
+		elseif prio.sprout[iconId] then
+			cat1 = "priotokenloot"
+		else
+			cat1 = "token"
+		end
+
+		tokenSys.remove(data.ID)
+		fieldTable[cat1][data.ID] = entry
+
+		if cat2 then
+			fieldTable[cat2][data.ID] = entry
+		end
+
+		tokenSys.map[data.ID] = { field = fieldName, cat1 = cat1, cat2 = cat2, End = entry.End }
+	end
+
+	-- Drops tokens whose lifetime ran out (the game never tells us)
+	function tokenSys.sweep()
+		local now = os.clock()
+
+		for id, info in pairs(tokenSys.map) do
+			if info.End <= now then
+				tokenSys.remove(id)
+			end
+		end
+	end
+
+	-- Hooks the game's CollectibleEvent handler: tracks every token spawn / pickup and hides them when Anti Lag asks to
+	function tokenSys.install()
+		if tokenSys.hooked then
+			return true
+		end
+
+		if not tracked or not tokenPriority or not tokenFilter or not gameApi or not gameApi.Events then
+			return false
+		end
+
+		if not (getconnections and hookfunction and isfunctionhooked and newcclosure) then
+			return false
+		end
+
+		local ok, err = pcall(function()
+			local remote = gameApi.Events:WaitForChild("CollectibleEvent", 10)
+			local connection = remote and getconnections(remote.OnClientEvent)[1]
+			local handler = connection and connection.Function
+
+			if not handler then
+				error("CollectibleEvent handler not found")
+			end
+
+			if isfunctionhooked(handler) then
+				error("CollectibleEvent handler is already hooked")
+			end
+
+			local original
+			original = hookfunction(handler, newcclosure(function(action, data, ...)
+				if not tracked or not cfg then
+					return original(action, data, ...)
+				end
+
+				if action == "Spawn" then
+					if type(data) ~= "table" or not data.Dur then
+						return
+					end
+
+					pcall(tokenSys.add, data)
+					local antilag = cfg.antilag
+
+					if not antilag.tokens or (antilag.honeytokens and data.Icon ~= "rbxassetid://1472135114") then
+						return original(action, data, ...)
+					end
+
+					return
+				elseif action == "Collect" then
+					if type(data) == "table" and data.ID then
+						tokenSys.remove(data.ID)
+					end
+				end
+
+				return original(action, data, ...)
+			end))
+
+			tokenSys.hooked = true
+			tokenFilter.list[handler] = true
+
+			threadCount += 1
+			threads.list[threadCount] = task.spawn(function()
+				while tracked do
+					task.wait(2)
+					tokenSys.sweep()
+				end
+			end)
+		end)
+
+		if not ok then
+			tokenSys.hookError = err
+			logger.warn("Token tracking hook failed, using Collectibles fallback:", tostring(err))
+		end
+
+		return tokenSys.hooked
+	end
+
+	-- Fallback used only when the event hook could not be installed: track the Collectibles parts like before
+	function tokenSys.fallbackAdded(part)
+		if tokenSys.hooked or not tracked then
+			return
+		end
+
+		local ok = pcall(function()
+			local texture = part.FrontDecal.Texture
+			local iconId = string.match(texture, "%d+") or ""
+
+			tokenSys.add({
+				ID = part,
+				Pos = part.Position,
+				Icon = texture,
+				Rainbow = nil,
+				Dur = 60,
+			})
+
+			if isRare(iconId, part:FindFirstChild("Spots")) then
+				tokenFilter.TokenSpawn({ ID = part, Pos = part.Position, Icon = texture, Rainbow = true, Dur = 60 })
+			end
+		end)
+
+		return ok
+	end
+
+	function tokenSys.fallbackRemoved(part)
+		tokenSys.remove(part)
+	end
+
+	local function flatDistanceSq(a, root)
+		local dx, dz = a.X - root.X, a.Z - root.Z
+
+		return dx * dx + dz * dz
+	end
+
+	-- opts: the pickTarget options. xflame: true while lining up X-Flame (applies opts.range to every token kind).
+	-- Returns bestToken (take it right away) and fallbackToken ({d, v}: only if nothing else needs doing)
+	function tokenSys.pick(opts, xflame)
+		tokenSys.sweep()
+
+		local autofarm = cfg.autofarm
+		local root = getRootPart().Position
+		local checkHeight = opts.checkheight
+		local avoid = opts.avoid
+		local range, origin = opts.range, opts.origin
+		local loot = opts.loot
+		local ignorePrio = opts.ignoreprio
+		local fields = {}
+
+		if opts.ignorefield then
+			for _, fieldTable in pairs(tokenSys.field) do
+				table.insert(fields, fieldTable)
+			end
+		else
+			table.insert(fields, tokenSys.field[currentFieldName or "none"] or tokenSys.field.none)
+		end
+
+		local function usable(entry, applyRange)
+			local pos = entry.Position
+
+			if checkHeight and math.abs(pos.Y - root.Y) >= 6 then
+				return false
+			end
+
+			if applyRange and range and origin then
+				local dx, dz = pos.X - origin.X, pos.Z - origin.Z
+
+				if range * range < dx * dx + dz * dz then
+					return false
+				end
+			end
+
+			if avoid and isPathClear(pos, avoid) then
+				return false
+			end
+
+			return true
+		end
+
+		local function noOverlap(entry)
+			return avoid or loot or opts.skipoverlap or not (autofarm.farmballoons2 or autofarm.farmmarks) or questTasks:check(entry.Position)
+		end
+
+		-- 1) token links
+		local bestEntry, bestDist
+		for _, fieldTable in ipairs(fields) do
+			for _, entry in pairs(fieldTable.tokenlink) do
+				if usable(entry, xflame) then
+					local d = flatDistanceSq(entry.Position, root)
+
+					if not bestEntry or d < bestDist then
+						bestEntry, bestDist = entry, d
+					end
+				end
+			end
+		end
+
+		if bestEntry then
+			return bestEntry
+		end
+
+		-- 2) priority tokens: buffs about to run out, then sprout/rainbow, then autofarm tokens
+		if not ignorePrio then
+			local bestRatio
+
+			for _, fieldTable in ipairs(fields) do
+				if not loot then
+					for _, entry in pairs(fieldTable.bufftoken) do
+						if usable(entry, xflame) then
+							local d = flatDistanceSq(entry.Position, root)
+
+							if not bestEntry or d < bestDist then
+								local buffTile = secureCall(gameApi.BuffTile, entry.Buff)
+								local timeLeft = buffTile and buffTile.TimerDur - (os.time() - buffTile.TimerStart) or 0
+								local ratio = buffTile and timeLeft / buffTile.TimerDur or 0
+
+								if timeLeft <= 4 and (not bestEntry or ratio < bestRatio) then
+									bestEntry, bestDist, bestRatio = entry, d, ratio
+								end
+							end
+						end
+					end
+				end
+
+				for _, entry in pairs(fieldTable.priotokenloot) do
+					if usable(entry, xflame) then
+						local d = flatDistanceSq(entry.Position, root)
+
+						if not bestEntry or d < bestDist then
+							bestEntry, bestDist = entry, d
+						end
+					end
+				end
+
+				if not loot then
+					for _, entry in pairs(fieldTable.priotoken) do
+						if usable(entry, xflame) then
+							local d = flatDistanceSq(entry.Position, root)
+
+							if not bestEntry or d < bestDist then
+								bestEntry, bestDist = entry, d
+							end
+						end
+					end
+				end
+			end
+
+			if bestEntry then
+				return bestEntry
+			end
+		end
+
+		-- 3) nearest regular token
+		local fallbackEntry, fallbackDist
+		local includeTreats = opts.loot2 or not (loot or autofarm.ignorehoneytokens)
+
+		local function consider(entry, checkOverlap)
+			if usable(entry, true) and (not checkOverlap or noOverlap(entry)) then
+				local d = flatDistanceSq(entry.Position, root)
+
+				if not fallbackEntry or d < fallbackDist then
+					fallbackEntry, fallbackDist = entry, d
+				end
+			end
+		end
+
+		for _, fieldTable in ipairs(fields) do
+			if includeTreats then
+				for _, entry in pairs(fieldTable.treattoken) do
+					consider(entry, true)
+				end
+			end
+
+			for _, entry in pairs(fieldTable.bufftoken) do
+				consider(entry, true)
+			end
+
+			for _, entry in pairs(fieldTable.token) do
+				consider(entry, true)
+			end
+
+			if ignorePrio then
+				for _, kind in ipairs({ "priotoken", "priotokenloot", "tokenlink" }) do
+					for _, entry in pairs(fieldTable[kind]) do
+						consider(entry, false)
+					end
+				end
+			end
+		end
+
+		if fallbackEntry then
+			return nil, { d = math.sqrt(fallbackDist), v = fallbackEntry }
+		end
+	end
+
+	-- True if a tracked token with this icon id sits within radius of point (used by Festive Gift conversion)
+	function tokenSys.hasNear(iconId, point, radius)
+		local wanted = "rbxassetid://" .. iconId
+
+		for _, fieldTable in pairs(tokenSys.field) do
+			for _, kind in ipairs({ "token", "priotoken", "priotokenloot", "bufftoken", "treattoken" }) do
+				for _, entry in pairs(fieldTable[kind]) do
+					if entry.Icon == wanted and (point - entry.Position).magnitude < radius then
+						return true
+					end
+				end
+			end
+		end
+
+		return false
+	end
+
+	-- Tracks how many Scorching Star tokens are stacked (PlayerAbilityEvent), used by "Minimum Scorching Tokens To Line Up"
+	function tokenSys.watchAbilities(enable)
+		if not enable or tokenSys.abilityHooked then
+			return
+		end
+
+		if not (getconnections and hookfunction and isfunctionhooked and newcclosure) or not tokenFilter then
+			return
+		end
+
+		local ok, err = pcall(function()
+			local remote = gameApi.Events:WaitForChild("PlayerAbilityEvent", 10)
+			local connection = remote and getconnections(remote.OnClientEvent)[1]
+			local handler = connection and connection.Function
+
+			if not handler or isfunctionhooked(handler) then
+				error("PlayerAbilityEvent handler unavailable")
+			end
+
+			local original
+			original = hookfunction(handler, newcclosure(function(abilities, ...)
+				if state and type(abilities) == "table" then
+					local scorching = abilities["Scorching Star"]
+
+					if scorching then
+						if scorching.Action == "Update" then
+							state.scorchingTokens = scorching.Values and scorching.Values[1]
+						elseif scorching.Action == "Remove" or scorching.Action == "Use" then
+							state.scorchingTokens = nil
+						end
+					end
+				end
+
+				return original(abilities, ...)
+			end))
+
+			tokenSys.abilityHooked = true
+			tokenFilter.list[handler] = true
+		end)
+
+		if not ok then
+			logger.warn("Scorching token tracking unavailable:", tostring(err))
+		end
+	end
+
+	-- X-Flame only lines up once enough Scorching Star tokens are stacked (0 = always line up)
+	function tokenSys.scorchingReady()
+		local minimum = cfg.autofarm.xflametokens or 0
+
+		if minimum <= 0 then
+			return true
+		end
+
+		return (state.scorchingTokens ~= nil and state.scorchingTokens >= minimum) or buffs["Scorching Star Aura"] ~= nil
+	end
+
+	-- Walks straight at the token; stops when it is within 4 studs, gone, or the character is stuck
+	function tokenSys.collect(entry)
+		local humanoid = getHumanoid()
+		local root = getRootPart()
+		local startClock = os.clock()
+		local reference = root.Position
+		local stuckTime = 0
+		local radiusSq = 16
+
+		while true do
+			if not tracked or not state or humanoid.Health <= 0 then
+				return
+			end
+
+			if not tokenSys.map[entry.ID] or os.clock() - startClock > 8 then
+				return true
+			end
+
+			local dx = entry.Position.X - root.Position.X
+			local dz = entry.Position.Z - root.Position.Z
+
+			if dx * dx + dz * dz < radiusSq then
+				break
+			end
+
+			humanoid:Move(Vector3.new(dx, 0, dz).Unit, false)
+			local delta = RunService.PreRender:Wait()
+
+			if os.clock() - startClock > 0.2 and (root.Position - reference).magnitude < 0.1 then
+				stuckTime += delta
+
+				if stuckTime > 0.1 then
+					return true
+				end
+			else
+				reference = root.Position
+				stuckTime = 0
+			end
+		end
+
+		tokenSys.remove(entry.ID)
+
+		return true
+	end
+end
 
 do
 	tweenTo = function(position2, gentle, skipCaveCheck)
@@ -42550,6 +43134,265 @@ do
 			end
 		end
 
+		-- Auto Progression: generate a Star Amulet from the best unlocked generator tier.
+		-- Bronze-Diamond: a higher tier than the one equipped is always accepted. With "Reroll Star Amulet" on
+		-- and a mod config for the equipped tier, new gifted discoveries trigger a few rerolls (matches only).
+		-- Supreme: you pick the passive(s) you want. It keeps rolling while you have the honey, keeps only an
+		-- amulet with one of those passives, and when honey runs out it returns so normal farming continues.
+		progStarAmulet = function(playerData)
+			if not cfg.toys.progamulet or not playerData then
+				return
+			end
+			if not gameApi.StatTools then
+				gameApi.StatTools = setupRequire(ReplicatedStorage.StatTools)
+			end
+
+			local tiers = { "Bronze", "Silver", "Gold", "Diamond", "Supreme" }
+			local giftedCount = secureCall(gameApi.StatTools.GetDiscoveredGiftedTypesCount, playerData) or 0
+			local equippedAmulet = playerData.Amulets and playerData.Amulets.Star
+			local equipped = equippedAmulet and equippedAmulet.Type
+			local equippedRank = 0
+
+			for i, tier in ipairs(tiers) do
+				if equipped == tier .. " Star Amulet" then
+					equippedRank = i
+				end
+			end
+
+			local bestRank, generator, nextTier
+
+			for i, tier in ipairs(tiers) do
+				local toy = workspace.Toys:FindFirstChild(tier .. " Star Amulet Generator")
+				local giftedReq = toy and toy:FindFirstChild("GiftedReq")
+
+				if giftedReq then
+					if giftedCount >= giftedReq.Value then
+						bestRank, generator = i, toy
+					elseif not nextTier then
+						nextTier = tier .. " at " .. giftedReq.Value
+					end
+				end
+			end
+
+			local function setStatus(text)
+				if controls["Star Amulet Status"] then
+					controls["Star Amulet Status"].Text = "Star amulet: " .. text
+				end
+			end
+
+			setStatus((equipped or "none") .. (nextTier and (" | next: " .. nextTier) or ""))
+
+			if not bestRank then
+				return
+			end
+
+			local tierName = tiers[bestRank]
+			local amuletTitle = tierName .. " Star Amulet"
+			local wantedPassives = {}
+
+			if tierName == "Supreme" and type(cfg.toys.progpassive) == "table" then
+				for passive, selected in pairs(cfg.toys.progpassive) do
+					if selected then
+						table.insert(wantedPassives, passive)
+					end
+				end
+			end
+
+			local function hasWantedPassive(passives)
+				for _, wanted in ipairs(wantedPassives) do
+					if passives[wanted] then
+						return wanted
+					end
+				end
+			end
+
+			local mode
+
+			if tierName == "Supreme" then
+				if #wantedPassives == 0 then
+					setStatus((equipped or "none") .. " | select a Supreme passive")
+					return
+				end
+
+				local equippedPassives = {}
+
+				if equippedRank == 5 then
+					for _, mod in ipairs(equippedAmulet.Mods or {}) do
+						if mod.Type == "PlayerAbility" and mod.Params and mod.Params.Ability then
+							equippedPassives[mod.Params.Ability] = true
+						end
+					end
+
+					local found = hasWantedPassive(equippedPassives)
+
+					if found then
+						setStatus("Supreme with " .. found .. " (done)")
+						return
+					end
+				end
+
+				mode = "passive"
+			elseif bestRank > equippedRank then
+				mode = "upgrade"
+			elseif bestRank == equippedRank and cfg.toys.progamuletreroll and cfg.amulet.star3 == tierName and type(cfg.amulet.star4) == "table" and next(cfg.amulet.star4) ~= nil and (cfg.toys.progamuletcount or 0) < giftedCount then
+				mode = "reroll"
+			else
+				return
+			end
+
+			local cost = generator.CostAmount.Value
+
+			if localPlayer.CoreStats.Honey.Value < cost then
+				if mode == "passive" then
+					setStatus("saving for Supreme roll (" .. formatNumber(cost) .. " honey)")
+				end
+				return
+			end
+
+			local rewardsPopUp = localPlayer.PlayerGui.ScreenGui.RewardsPopUp
+			local activateButton = gameGui.ActivateButton
+
+			local function closePopup(accept)
+				local deadline = os.clock() + 5
+
+				if accept then
+					local questionBox = localPlayer.PlayerGui.ScreenGui.QuestionBox
+
+					while rewardsPopUp.Visible and not questionBox.Visible and os.clock() < deadline do
+						input:pressButton(rewardsPopUp.YesButton, true, true)
+					end
+
+					while questionBox.Visible and os.clock() < deadline do
+						input:pressButton(questionBox.Box.YesButton, true, true)
+					end
+				else
+					while rewardsPopUp.Visible and os.clock() < deadline do
+						input:pressButton(rewardsPopUp.NoButton, true, true)
+					end
+				end
+			end
+
+			local function popupPassives()
+				local passives = {}
+
+				for line in string.gmatch(rewardsPopUp.AmuletFrame.InfoNew.Text, "[^\r\n]+") do
+					local passive = string.match(line, "Passive:%s*(.-)%s*$")
+
+					if passive then
+						passive = string.gsub(passive, "<[^>]+>", "")
+						passives[passive] = true
+					end
+				end
+
+				return passives
+			end
+
+			local function generateOnce()
+				if localPlayer.CoreStats.Honey.Value < cost then
+					return
+				end
+
+				if distanceTo(generator.Platform.Position, true) > 10 then
+					goTo(generator.Platform.Position, generator.Name)
+				end
+
+				local now = os.clock()
+
+				while activateButton.BackgroundColor3 ~= Color3.fromRGB(50, 131, 255) and os.clock() - now < 2 do
+					RunService.Heartbeat:Wait()
+				end
+
+				secureCall(gameApi.Toys, localPlayer, generator)
+
+				if tierName == "Supreme" and localPlayer.CoreStats.Honey.Value > 5e11 then
+					input:questionBox(cfg.misc.rolldouble, 2)
+				end
+
+				now = os.clock()
+
+				while not rewardsPopUp.Visible and os.clock() - now < 3 do
+					RunService.Heartbeat:Wait()
+				end
+
+				task.wait(0.5)
+				return rewardsPopUp.Visible and string.find(rewardsPopUp.AmuletFrame.Title.Text, "Star Amulet", 1, true) ~= nil
+			end
+
+			if mode == "upgrade" then
+				logger.log("Auto Progression: Upgrading Star Amulet to", amuletTitle, "(" .. giftedCount .. " gifted types)")
+
+				if not generateOnce() then
+					logger.warn("Auto Progression: Failed to generate", amuletTitle)
+					closePopup(false)
+					return
+				end
+
+				closePopup(true)
+				cfg.toys.progamuletcount = giftedCount
+				saveConfig()
+
+				if not state.disconnect and not (not cfg.webhook.enabled or cfg.webhook.url == "") then
+					discord.Send("Atlas Progression", "Equipped " .. amuletTitle .. " (" .. giftedCount .. " gifted types)\nTimestamp: <t:" .. os.time() .. ":R>")
+				end
+			elseif mode == "passive" then
+				logger.log("Auto Progression: Rolling Supreme Star Amulet for", table.concat(wantedPassives, " / "))
+				local rolls = 0
+
+				-- Cap per pass so the rest of progression still gets a turn; the next pass picks up where this left off.
+				while rolls < 25 and localPlayer.CoreStats.Honey.Value >= cost do
+					if not generateOnce() then
+						closePopup(false)
+						break
+					end
+
+					rolls += 1
+					local found = hasWantedPassive(popupPassives())
+
+					if found then
+						logger.log("Auto Progression: Got Supreme Star Amulet with", found, "after", rolls, "roll(s)")
+						closePopup(true)
+
+						if not state.disconnect and not (not cfg.webhook.enabled or cfg.webhook.url == "") then
+							discord.Send("Atlas Progression", "Equipped Supreme Star Amulet with " .. found .. "\nTimestamp: <t:" .. os.time() .. ":R>")
+						end
+
+						setStatus("Supreme with " .. found .. " (done)")
+						break
+					end
+
+					closePopup(false)
+					setStatus("rolling Supreme for " .. table.concat(wantedPassives, " / ") .. " (" .. rolls .. " this session)")
+				end
+
+				if localPlayer.CoreStats.Honey.Value < cost then
+					logger.log("Auto Progression: Out of honey for Supreme rolls, back to farming")
+				end
+			else
+				local rolls = math.max(1, tonumber(cfg.toys.progamuletrolls) or 5)
+				logger.log("Auto Progression: Rerolling", amuletTitle, "for new gifted types (up to", rolls, "rolls)")
+
+				for i = 1, rolls do
+					if not generateOnce() then
+						closePopup(false)
+						break
+					end
+
+					if amuletMatches(cfg.amulet.star4, rewardsPopUp.AmuletFrame.Title.Text) then
+						logger.log("Auto Progression: Found a better", amuletTitle)
+						closePopup(true)
+						break
+					end
+
+					closePopup(false)
+				end
+
+				cfg.toys.progamuletcount = giftedCount
+				saveConfig()
+			end
+
+			gameApi:CacheUpdate()
+		end
+
 		autoMoonAmulet = function()
 			local finished = nil
 
@@ -43989,7 +44832,7 @@ do
 						if Icon.ImageTransparency == 0 then
 							local passiveCount = tonumber(BG.Text.Text)
 
-							if passiveCount >= 18 then
+							if passiveCount >= 18 and tokenSys.scorchingReady() then
 								opts.origin = position
 								opts.range = passiveCount >= 22 and 30 or 40
 								flameOverride = true
@@ -44005,64 +44848,13 @@ do
 
 			if not (not flameOverride and not opts.loot) then
 				if not opts.combo then
-					for k in pairs(tracked.tokenlink) do
-						if not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6 then
-							if not opts.ignorefield or getFieldAt(k.Position) then
-								if opts.ignorefield then
-									continue
-								end
-
-								if getFieldAt(k.Position) ~= currentField then
-									continue
-								end
-							end
-
-							if not opts.avoid or not isPathClear(k.Position, opts.avoid) then
-								linkDistance = distanceTo(k.Position, true)
-
-								if not bestToken or linkDistance < bestToken.d then
-									bestToken = { d = linkDistance, v = k }
-								end
-							end
-						end
+					-- Token selection ported from Atlas v1.2 (see tokenSys)
+					local pickedToken, pickedFallback = tokenSys.pick(opts, flameOverride)
+					if pickedToken then
+						return "Token", pickedToken
 					end
-
-					if bestToken then
-						return "Token", bestToken.v
-					end
-
-					for k in pairs(tracked.tokens) do
-						tokenIsCached = k.Name == true
-						icon = tokenIsCached and k.Icon or k.FrontDecal.Texture
-
-						if not (not opts.loot2 and not (not autofarm.ignorehoneytokens and not opts.loot or not (icon == "rbxassetid://1472135114" or icon == "rbxassetid://2028574353")) or not ((not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6) and not ((not opts.ignorefield or getFieldAt(k.Position)) and not (not opts.ignorefield and getFieldAt(k.Position) == currentField) or not (not opts.avoid or not isPathClear(k.Position, opts.avoid))))) then
-							tokenDistance = distanceTo(k.Position, true)
-
-							if not opts.ignoreprio and (not bestToken or tokenDistance < bestToken.d) and not ((not tokenIsCached or not k.Rainbow) and not (not tokenIsCached and k:FindFirstChild("Spots") or not ((not opts.loot or not tokenPriority.sprout[string.match(icon, "%d+")]) and not (not opts.loot and tokenPriority.autofarm[string.match(icon, "%d+")])))) then
-								bestToken = { d = tokenDistance, v = k }
-							elseif not opts.range or (opts.origin - k.Position).magnitude < opts.range then
-								buffName = buffNames[icon]
-								buffTimeLeft = nil
-
-								if buffName then
-									buffTile = secureCall(gameApi.BuffTile, buffName)
-
-									if buffTile then
-										timerStart = buffTile.TimerStart
-										timerDur = buffTile.TimerDur
-										buffTimeLeft = (buffTile.TimerDur - (os.time() - timerStart)) / timerDur
-									end
-								end
-
-								if (not fallbackToken or not ((not buffTimeLeft or not (not fallbackToken.timeleft or buffTimeLeft < fallbackToken.timeleft)) and not (not fallbackToken.timeleft and tokenDistance < fallbackToken.d))) and not (not opts.loot and not opts.skipoverlap and not (not cfg.autofarm.farmballoons2 and not cfg.autofarm.farmmarks or questTasks:check(k.Position))) then
-									fallbackToken = { d = tokenDistance, v = k, timeleft = buffTimeLeft }
-								end
-							end
-						end
-					end
-
-					if bestToken then
-						return "Token", bestToken.v
+					if pickedFallback and (not fallbackToken or pickedFallback.d < fallbackToken.d) then
+						fallbackToken = pickedFallback
 					end
 
 					if not opts.loot then
@@ -44391,64 +45183,13 @@ do
 					local time = comboamount2.time
 
 					if not (os.clock() - time > 30 or comboamount2.amount < comboamount) then
-						for k in pairs(tracked.tokenlink) do
-							if not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6 then
-								if not opts.ignorefield or getFieldAt(k.Position) then
-									if opts.ignorefield then
-										continue
-									end
-
-									if getFieldAt(k.Position) ~= currentField then
-										continue
-									end
-								end
-
-								if not opts.avoid or not isPathClear(k.Position, opts.avoid) then
-									linkDistance = distanceTo(k.Position, true)
-
-									if not bestToken or linkDistance < bestToken.d then
-										bestToken = { d = linkDistance, v = k }
-									end
-								end
-							end
+						-- Token selection ported from Atlas v1.2 (see tokenSys)
+						local pickedToken, pickedFallback = tokenSys.pick(opts, flameOverride)
+						if pickedToken then
+							return "Token", pickedToken
 						end
-
-						if bestToken then
-							return "Token", bestToken.v
-						end
-
-						for k in pairs(tracked.tokens) do
-							tokenIsCached = k.Name == true
-							icon = tokenIsCached and k.Icon or k.FrontDecal.Texture
-
-							if not (not opts.loot2 and not (not autofarm.ignorehoneytokens and not opts.loot or not (icon == "rbxassetid://1472135114" or icon == "rbxassetid://2028574353")) or not ((not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6) and not ((not opts.ignorefield or getFieldAt(k.Position)) and not (not opts.ignorefield and getFieldAt(k.Position) == currentField) or not (not opts.avoid or not isPathClear(k.Position, opts.avoid))))) then
-								tokenDistance = distanceTo(k.Position, true)
-
-								if not opts.ignoreprio and (not bestToken or tokenDistance < bestToken.d) and not ((not tokenIsCached or not k.Rainbow) and not (not tokenIsCached and k:FindFirstChild("Spots") or not ((not opts.loot or not tokenPriority.sprout[string.match(icon, "%d+")]) and not (not opts.loot and tokenPriority.autofarm[string.match(icon, "%d+")])))) then
-									bestToken = { d = tokenDistance, v = k }
-								elseif not opts.range or (opts.origin - k.Position).magnitude < opts.range then
-									buffName = buffNames[icon]
-									buffTimeLeft = nil
-
-									if buffName then
-										buffTile = secureCall(gameApi.BuffTile, buffName)
-
-										if buffTile then
-											timerStart = buffTile.TimerStart
-											timerDur = buffTile.TimerDur
-											buffTimeLeft = (buffTile.TimerDur - (os.time() - timerStart)) / timerDur
-										end
-									end
-
-									if (not fallbackToken or not ((not buffTimeLeft or not (not fallbackToken.timeleft or buffTimeLeft < fallbackToken.timeleft)) and not (not fallbackToken.timeleft and tokenDistance < fallbackToken.d))) and not (not opts.loot and not opts.skipoverlap and not (not cfg.autofarm.farmballoons2 and not cfg.autofarm.farmmarks or questTasks:check(k.Position))) then
-										fallbackToken = { d = tokenDistance, v = k, timeleft = buffTimeLeft }
-									end
-								end
-							end
-						end
-
-						if bestToken then
-							return "Token", bestToken.v
+						if pickedFallback and (not fallbackToken or pickedFallback.d < fallbackToken.d) then
+							fallbackToken = pickedFallback
 						end
 
 						if not opts.loot then
@@ -44800,64 +45541,13 @@ do
 				end
 
 				if not bestTarget then
-					for k in pairs(tracked.tokenlink) do
-						if not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6 then
-							if not opts.ignorefield or getFieldAt(k.Position) then
-								if opts.ignorefield then
-									continue
-								end
-
-								if getFieldAt(k.Position) ~= currentField then
-									continue
-								end
-							end
-
-							if not opts.avoid or not isPathClear(k.Position, opts.avoid) then
-								linkDistance = distanceTo(k.Position, true)
-
-								if not bestToken or linkDistance < bestToken.d then
-									bestToken = { d = linkDistance, v = k }
-								end
-							end
-						end
+					-- Token selection ported from Atlas v1.2 (see tokenSys)
+					local pickedToken, pickedFallback = tokenSys.pick(opts, flameOverride)
+					if pickedToken then
+						return "Token", pickedToken
 					end
-
-					if bestToken then
-						return "Token", bestToken.v
-					end
-
-					for k in pairs(tracked.tokens) do
-						tokenIsCached = k.Name == true
-						icon = tokenIsCached and k.Icon or k.FrontDecal.Texture
-
-						if not (not opts.loot2 and not (not autofarm.ignorehoneytokens and not opts.loot or not (icon == "rbxassetid://1472135114" or icon == "rbxassetid://2028574353")) or not ((not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6) and not ((not opts.ignorefield or getFieldAt(k.Position)) and not (not opts.ignorefield and getFieldAt(k.Position) == currentField) or not (not opts.avoid or not isPathClear(k.Position, opts.avoid))))) then
-							tokenDistance = distanceTo(k.Position, true)
-
-							if not opts.ignoreprio and (not bestToken or tokenDistance < bestToken.d) and not ((not tokenIsCached or not k.Rainbow) and not (not tokenIsCached and k:FindFirstChild("Spots") or not ((not opts.loot or not tokenPriority.sprout[string.match(icon, "%d+")]) and not (not opts.loot and tokenPriority.autofarm[string.match(icon, "%d+")])))) then
-								bestToken = { d = tokenDistance, v = k }
-							elseif not opts.range or (opts.origin - k.Position).magnitude < opts.range then
-								buffName = buffNames[icon]
-								buffTimeLeft = nil
-
-								if buffName then
-									buffTile = secureCall(gameApi.BuffTile, buffName)
-
-									if buffTile then
-										timerStart = buffTile.TimerStart
-										timerDur = buffTile.TimerDur
-										buffTimeLeft = (buffTile.TimerDur - (os.time() - timerStart)) / timerDur
-									end
-								end
-
-								if (not fallbackToken or not ((not buffTimeLeft or not (not fallbackToken.timeleft or buffTimeLeft < fallbackToken.timeleft)) and not (not fallbackToken.timeleft and tokenDistance < fallbackToken.d))) and not (not opts.loot and not opts.skipoverlap and not (not cfg.autofarm.farmballoons2 and not cfg.autofarm.farmmarks or questTasks:check(k.Position))) then
-									fallbackToken = { d = tokenDistance, v = k, timeleft = buffTimeLeft }
-								end
-							end
-						end
-					end
-
-					if bestToken then
-						return "Token", bestToken.v
+					if pickedFallback and (not fallbackToken or pickedFallback.d < fallbackToken.d) then
+						fallbackToken = pickedFallback
 					end
 
 					if not opts.loot then
@@ -45471,64 +46161,13 @@ do
 				end
 
 				if not opts.blooms or not (not opts.origin and not opts.range and (not autofarm.autoscorchingstar or not buffs["Scorching Star Aura"])) then
-					for k in pairs(tracked.tokenlink) do
-						if not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6 then
-							if not opts.ignorefield or getFieldAt(k.Position) then
-								if opts.ignorefield then
-									continue
-								end
-
-								if getFieldAt(k.Position) ~= currentField then
-									continue
-								end
-							end
-
-							if not opts.avoid or not isPathClear(k.Position, opts.avoid) then
-								linkDistance = distanceTo(k.Position, true)
-
-								if not bestToken or linkDistance < bestToken.d then
-									bestToken = { d = linkDistance, v = k }
-								end
-							end
-						end
+					-- Token selection ported from Atlas v1.2 (see tokenSys)
+					local pickedToken, pickedFallback = tokenSys.pick(opts, flameOverride)
+					if pickedToken then
+						return "Token", pickedToken
 					end
-
-					if bestToken then
-						return "Token", bestToken.v
-					end
-
-					for k in pairs(tracked.tokens) do
-						tokenIsCached = k.Name == true
-						icon = tokenIsCached and k.Icon or k.FrontDecal.Texture
-
-						if not (not opts.loot2 and not (not autofarm.ignorehoneytokens and not opts.loot or not (icon == "rbxassetid://1472135114" or icon == "rbxassetid://2028574353")) or not ((not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6) and not ((not opts.ignorefield or getFieldAt(k.Position)) and not (not opts.ignorefield and getFieldAt(k.Position) == currentField) or not (not opts.avoid or not isPathClear(k.Position, opts.avoid))))) then
-							tokenDistance = distanceTo(k.Position, true)
-
-							if not opts.ignoreprio and (not bestToken or tokenDistance < bestToken.d) and not ((not tokenIsCached or not k.Rainbow) and not (not tokenIsCached and k:FindFirstChild("Spots") or not ((not opts.loot or not tokenPriority.sprout[string.match(icon, "%d+")]) and not (not opts.loot and tokenPriority.autofarm[string.match(icon, "%d+")])))) then
-								bestToken = { d = tokenDistance, v = k }
-							elseif not opts.range or (opts.origin - k.Position).magnitude < opts.range then
-								buffName = buffNames[icon]
-								buffTimeLeft = nil
-
-								if buffName then
-									buffTile = secureCall(gameApi.BuffTile, buffName)
-
-									if buffTile then
-										timerStart = buffTile.TimerStart
-										timerDur = buffTile.TimerDur
-										buffTimeLeft = (buffTile.TimerDur - (os.time() - timerStart)) / timerDur
-									end
-								end
-
-								if (not fallbackToken or not ((not buffTimeLeft or not (not fallbackToken.timeleft or buffTimeLeft < fallbackToken.timeleft)) and not (not fallbackToken.timeleft and tokenDistance < fallbackToken.d))) and not (not opts.loot and not opts.skipoverlap and not (not cfg.autofarm.farmballoons2 and not cfg.autofarm.farmmarks or questTasks:check(k.Position))) then
-									fallbackToken = { d = tokenDistance, v = k, timeleft = buffTimeLeft }
-								end
-							end
-						end
-					end
-
-					if bestToken then
-						return "Token", bestToken.v
+					if pickedFallback and (not fallbackToken or pickedFallback.d < fallbackToken.d) then
+						fallbackToken = pickedFallback
 					end
 
 					if not opts.loot then
@@ -45865,64 +46504,13 @@ do
 				end
 
 				if not bestBloom then
-					for k in pairs(tracked.tokenlink) do
-						if not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6 then
-							if not opts.ignorefield or getFieldAt(k.Position) then
-								if opts.ignorefield then
-									continue
-								end
-
-								if getFieldAt(k.Position) ~= currentField then
-									continue
-								end
-							end
-
-							if not opts.avoid or not isPathClear(k.Position, opts.avoid) then
-								linkDistance = distanceTo(k.Position, true)
-
-								if not bestToken or linkDistance < bestToken.d then
-									bestToken = { d = linkDistance, v = k }
-								end
-							end
-						end
+					-- Token selection ported from Atlas v1.2 (see tokenSys)
+					local pickedToken, pickedFallback = tokenSys.pick(opts, flameOverride)
+					if pickedToken then
+						return "Token", pickedToken
 					end
-
-					if bestToken then
-						return "Token", bestToken.v
-					end
-
-					for k in pairs(tracked.tokens) do
-						tokenIsCached = k.Name == true
-						icon = tokenIsCached and k.Icon or k.FrontDecal.Texture
-
-						if not (not opts.loot2 and not (not autofarm.ignorehoneytokens and not opts.loot or not (icon == "rbxassetid://1472135114" or icon == "rbxassetid://2028574353")) or not ((not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6) and not ((not opts.ignorefield or getFieldAt(k.Position)) and not (not opts.ignorefield and getFieldAt(k.Position) == currentField) or not (not opts.avoid or not isPathClear(k.Position, opts.avoid))))) then
-							tokenDistance = distanceTo(k.Position, true)
-
-							if not opts.ignoreprio and (not bestToken or tokenDistance < bestToken.d) and not ((not tokenIsCached or not k.Rainbow) and not (not tokenIsCached and k:FindFirstChild("Spots") or not ((not opts.loot or not tokenPriority.sprout[string.match(icon, "%d+")]) and not (not opts.loot and tokenPriority.autofarm[string.match(icon, "%d+")])))) then
-								bestToken = { d = tokenDistance, v = k }
-							elseif not opts.range or (opts.origin - k.Position).magnitude < opts.range then
-								buffName = buffNames[icon]
-								buffTimeLeft = nil
-
-								if buffName then
-									buffTile = secureCall(gameApi.BuffTile, buffName)
-
-									if buffTile then
-										timerStart = buffTile.TimerStart
-										timerDur = buffTile.TimerDur
-										buffTimeLeft = (buffTile.TimerDur - (os.time() - timerStart)) / timerDur
-									end
-								end
-
-								if (not fallbackToken or not ((not buffTimeLeft or not (not fallbackToken.timeleft or buffTimeLeft < fallbackToken.timeleft)) and not (not fallbackToken.timeleft and tokenDistance < fallbackToken.d))) and not (not opts.loot and not opts.skipoverlap and not (not cfg.autofarm.farmballoons2 and not cfg.autofarm.farmmarks or questTasks:check(k.Position))) then
-									fallbackToken = { d = tokenDistance, v = k, timeleft = buffTimeLeft }
-								end
-							end
-						end
-					end
-
-					if bestToken then
-						return "Token", bestToken.v
+					if pickedFallback and (not fallbackToken or pickedFallback.d < fallbackToken.d) then
+						fallbackToken = pickedFallback
 					end
 
 					if not opts.loot then
@@ -46247,64 +46835,13 @@ do
 				opts.origin = bestBloom.v.Position
 				opts.range = 25
 
-				for k in pairs(tracked.tokenlink) do
-					if not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6 then
-						if not opts.ignorefield or getFieldAt(k.Position) then
-							if opts.ignorefield then
-								continue
-							end
-
-							if getFieldAt(k.Position) ~= currentField then
-								continue
-							end
-						end
-
-						if not opts.avoid or not isPathClear(k.Position, opts.avoid) then
-							linkDistance = distanceTo(k.Position, true)
-
-							if not bestToken or linkDistance < bestToken.d then
-								bestToken = { d = linkDistance, v = k }
-							end
-						end
-					end
+				-- Token selection ported from Atlas v1.2 (see tokenSys)
+				local pickedToken, pickedFallback = tokenSys.pick(opts, flameOverride)
+				if pickedToken then
+					return "Token", pickedToken
 				end
-
-				if bestToken then
-					return "Token", bestToken.v
-				end
-
-				for k in pairs(tracked.tokens) do
-					tokenIsCached = k.Name == true
-					icon = tokenIsCached and k.Icon or k.FrontDecal.Texture
-
-					if not (not opts.loot2 and not (not autofarm.ignorehoneytokens and not opts.loot or not (icon == "rbxassetid://1472135114" or icon == "rbxassetid://2028574353")) or not ((not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6) and not ((not opts.ignorefield or getFieldAt(k.Position)) and not (not opts.ignorefield and getFieldAt(k.Position) == currentField) or not (not opts.avoid or not isPathClear(k.Position, opts.avoid))))) then
-						tokenDistance = distanceTo(k.Position, true)
-
-						if not opts.ignoreprio and (not bestToken or tokenDistance < bestToken.d) and not ((not tokenIsCached or not k.Rainbow) and not (not tokenIsCached and k:FindFirstChild("Spots") or not ((not opts.loot or not tokenPriority.sprout[string.match(icon, "%d+")]) and not (not opts.loot and tokenPriority.autofarm[string.match(icon, "%d+")])))) then
-							bestToken = { d = tokenDistance, v = k }
-						elseif not opts.range or (opts.origin - k.Position).magnitude < opts.range then
-							buffName = buffNames[icon]
-							buffTimeLeft = nil
-
-							if buffName then
-								buffTile = secureCall(gameApi.BuffTile, buffName)
-
-								if buffTile then
-									timerStart = buffTile.TimerStart
-									timerDur = buffTile.TimerDur
-									buffTimeLeft = (buffTile.TimerDur - (os.time() - timerStart)) / timerDur
-								end
-							end
-
-							if (not fallbackToken or not ((not buffTimeLeft or not (not fallbackToken.timeleft or buffTimeLeft < fallbackToken.timeleft)) and not (not fallbackToken.timeleft and tokenDistance < fallbackToken.d))) and not (not opts.loot and not opts.skipoverlap and not (not cfg.autofarm.farmballoons2 and not cfg.autofarm.farmmarks or questTasks:check(k.Position))) then
-								fallbackToken = { d = tokenDistance, v = k, timeleft = buffTimeLeft }
-							end
-						end
-					end
-				end
-
-				if bestToken then
-					return "Token", bestToken.v
+				if pickedFallback and (not fallbackToken or pickedFallback.d < fallbackToken.d) then
+					fallbackToken = pickedFallback
 				end
 
 				if not opts.loot then
@@ -46907,64 +47444,13 @@ do
 						end
 
 						if not opts.blooms or not (not opts.origin and not opts.range and (not autofarm.autoscorchingstar or not buffs["Scorching Star Aura"])) then
-							for k in pairs(tracked.tokenlink) do
-								if not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6 then
-									if not opts.ignorefield or getFieldAt(k.Position) then
-										if opts.ignorefield then
-											continue
-										end
-
-										if getFieldAt(k.Position) ~= currentField then
-											continue
-										end
-									end
-
-									if not opts.avoid or not isPathClear(k.Position, opts.avoid) then
-										linkDistance = distanceTo(k.Position, true)
-
-										if not bestToken or linkDistance < bestToken.d then
-											bestToken = { d = linkDistance, v = k }
-										end
-									end
-								end
+							-- Token selection ported from Atlas v1.2 (see tokenSys)
+							local pickedToken, pickedFallback = tokenSys.pick(opts, flameOverride)
+							if pickedToken then
+								return "Token", pickedToken
 							end
-
-							if bestToken then
-								return "Token", bestToken.v
-							end
-
-							for k in pairs(tracked.tokens) do
-								tokenIsCached = k.Name == true
-								icon = tokenIsCached and k.Icon or k.FrontDecal.Texture
-
-								if not (not opts.loot2 and not (not autofarm.ignorehoneytokens and not opts.loot or not (icon == "rbxassetid://1472135114" or icon == "rbxassetid://2028574353")) or not ((not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6) and not ((not opts.ignorefield or getFieldAt(k.Position)) and not (not opts.ignorefield and getFieldAt(k.Position) == currentField) or not (not opts.avoid or not isPathClear(k.Position, opts.avoid))))) then
-									tokenDistance = distanceTo(k.Position, true)
-
-									if not opts.ignoreprio and (not bestToken or tokenDistance < bestToken.d) and not ((not tokenIsCached or not k.Rainbow) and not (not tokenIsCached and k:FindFirstChild("Spots") or not ((not opts.loot or not tokenPriority.sprout[string.match(icon, "%d+")]) and not (not opts.loot and tokenPriority.autofarm[string.match(icon, "%d+")])))) then
-										bestToken = { d = tokenDistance, v = k }
-									elseif not opts.range or (opts.origin - k.Position).magnitude < opts.range then
-										buffName = buffNames[icon]
-										buffTimeLeft = nil
-
-										if buffName then
-											buffTile = secureCall(gameApi.BuffTile, buffName)
-
-											if buffTile then
-												timerStart = buffTile.TimerStart
-												timerDur = buffTile.TimerDur
-												buffTimeLeft = (buffTile.TimerDur - (os.time() - timerStart)) / timerDur
-											end
-										end
-
-										if (not fallbackToken or not ((not buffTimeLeft or not (not fallbackToken.timeleft or buffTimeLeft < fallbackToken.timeleft)) and not (not fallbackToken.timeleft and tokenDistance < fallbackToken.d))) and not (not opts.loot and not opts.skipoverlap and not (not cfg.autofarm.farmballoons2 and not cfg.autofarm.farmmarks or questTasks:check(k.Position))) then
-											fallbackToken = { d = tokenDistance, v = k, timeleft = buffTimeLeft }
-										end
-									end
-								end
-							end
-
-							if bestToken then
-								return "Token", bestToken.v
+							if pickedFallback and (not fallbackToken or pickedFallback.d < fallbackToken.d) then
+								fallbackToken = pickedFallback
 							end
 
 							if not opts.loot then
@@ -47301,64 +47787,13 @@ do
 						end
 
 						if not bestBloom then
-							for k in pairs(tracked.tokenlink) do
-								if not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6 then
-									if not opts.ignorefield or getFieldAt(k.Position) then
-										if opts.ignorefield then
-											continue
-										end
-
-										if getFieldAt(k.Position) ~= currentField then
-											continue
-										end
-									end
-
-									if not opts.avoid or not isPathClear(k.Position, opts.avoid) then
-										linkDistance = distanceTo(k.Position, true)
-
-										if not bestToken or linkDistance < bestToken.d then
-											bestToken = { d = linkDistance, v = k }
-										end
-									end
-								end
+							-- Token selection ported from Atlas v1.2 (see tokenSys)
+							local pickedToken, pickedFallback = tokenSys.pick(opts, flameOverride)
+							if pickedToken then
+								return "Token", pickedToken
 							end
-
-							if bestToken then
-								return "Token", bestToken.v
-							end
-
-							for k in pairs(tracked.tokens) do
-								tokenIsCached = k.Name == true
-								icon = tokenIsCached and k.Icon or k.FrontDecal.Texture
-
-								if not (not opts.loot2 and not (not autofarm.ignorehoneytokens and not opts.loot or not (icon == "rbxassetid://1472135114" or icon == "rbxassetid://2028574353")) or not ((not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6) and not ((not opts.ignorefield or getFieldAt(k.Position)) and not (not opts.ignorefield and getFieldAt(k.Position) == currentField) or not (not opts.avoid or not isPathClear(k.Position, opts.avoid))))) then
-									tokenDistance = distanceTo(k.Position, true)
-
-									if not opts.ignoreprio and (not bestToken or tokenDistance < bestToken.d) and not ((not tokenIsCached or not k.Rainbow) and not (not tokenIsCached and k:FindFirstChild("Spots") or not ((not opts.loot or not tokenPriority.sprout[string.match(icon, "%d+")]) and not (not opts.loot and tokenPriority.autofarm[string.match(icon, "%d+")])))) then
-										bestToken = { d = tokenDistance, v = k }
-									elseif not opts.range or (opts.origin - k.Position).magnitude < opts.range then
-										buffName = buffNames[icon]
-										buffTimeLeft = nil
-
-										if buffName then
-											buffTile = secureCall(gameApi.BuffTile, buffName)
-
-											if buffTile then
-												timerStart = buffTile.TimerStart
-												timerDur = buffTile.TimerDur
-												buffTimeLeft = (buffTile.TimerDur - (os.time() - timerStart)) / timerDur
-											end
-										end
-
-										if (not fallbackToken or not ((not buffTimeLeft or not (not fallbackToken.timeleft or buffTimeLeft < fallbackToken.timeleft)) and not (not fallbackToken.timeleft and tokenDistance < fallbackToken.d))) and not (not opts.loot and not opts.skipoverlap and not (not cfg.autofarm.farmballoons2 and not cfg.autofarm.farmmarks or questTasks:check(k.Position))) then
-											fallbackToken = { d = tokenDistance, v = k, timeleft = buffTimeLeft }
-										end
-									end
-								end
-							end
-
-							if bestToken then
-								return "Token", bestToken.v
+							if pickedFallback and (not fallbackToken or pickedFallback.d < fallbackToken.d) then
+								fallbackToken = pickedFallback
 							end
 
 							if not opts.loot then
@@ -47683,64 +48118,13 @@ do
 						opts.origin = bestBloom.v.Position
 						opts.range = 25
 
-						for k in pairs(tracked.tokenlink) do
-							if not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6 then
-								if not opts.ignorefield or getFieldAt(k.Position) then
-									if opts.ignorefield then
-										continue
-									end
-
-									if getFieldAt(k.Position) ~= currentField then
-										continue
-									end
-								end
-
-								if not opts.avoid or not isPathClear(k.Position, opts.avoid) then
-									linkDistance = distanceTo(k.Position, true)
-
-									if not bestToken or linkDistance < bestToken.d then
-										bestToken = { d = linkDistance, v = k }
-									end
-								end
-							end
+						-- Token selection ported from Atlas v1.2 (see tokenSys)
+						local pickedToken, pickedFallback = tokenSys.pick(opts, flameOverride)
+						if pickedToken then
+							return "Token", pickedToken
 						end
-
-						if bestToken then
-							return "Token", bestToken.v
-						end
-
-						for k in pairs(tracked.tokens) do
-							tokenIsCached = k.Name == true
-							icon = tokenIsCached and k.Icon or k.FrontDecal.Texture
-
-							if not (not opts.loot2 and not (not autofarm.ignorehoneytokens and not opts.loot or not (icon == "rbxassetid://1472135114" or icon == "rbxassetid://2028574353")) or not ((not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6) and not ((not opts.ignorefield or getFieldAt(k.Position)) and not (not opts.ignorefield and getFieldAt(k.Position) == currentField) or not (not opts.avoid or not isPathClear(k.Position, opts.avoid))))) then
-								tokenDistance = distanceTo(k.Position, true)
-
-								if not opts.ignoreprio and (not bestToken or tokenDistance < bestToken.d) and not ((not tokenIsCached or not k.Rainbow) and not (not tokenIsCached and k:FindFirstChild("Spots") or not ((not opts.loot or not tokenPriority.sprout[string.match(icon, "%d+")]) and not (not opts.loot and tokenPriority.autofarm[string.match(icon, "%d+")])))) then
-									bestToken = { d = tokenDistance, v = k }
-								elseif not opts.range or (opts.origin - k.Position).magnitude < opts.range then
-									buffName = buffNames[icon]
-									buffTimeLeft = nil
-
-									if buffName then
-										buffTile = secureCall(gameApi.BuffTile, buffName)
-
-										if buffTile then
-											timerStart = buffTile.TimerStart
-											timerDur = buffTile.TimerDur
-											buffTimeLeft = (buffTile.TimerDur - (os.time() - timerStart)) / timerDur
-										end
-									end
-
-									if (not fallbackToken or not ((not buffTimeLeft or not (not fallbackToken.timeleft or buffTimeLeft < fallbackToken.timeleft)) and not (not fallbackToken.timeleft and tokenDistance < fallbackToken.d))) and not (not opts.loot and not opts.skipoverlap and not (not cfg.autofarm.farmballoons2 and not cfg.autofarm.farmmarks or questTasks:check(k.Position))) then
-										fallbackToken = { d = tokenDistance, v = k, timeleft = buffTimeLeft }
-									end
-								end
-							end
-						end
-
-						if bestToken then
-							return "Token", bestToken.v
+						if pickedFallback and (not fallbackToken or pickedFallback.d < fallbackToken.d) then
+							fallbackToken = pickedFallback
 						end
 
 						if not opts.loot then
@@ -48351,64 +48735,13 @@ do
 			end
 
 			if not opts.blooms or not (not opts.origin and not opts.range and (not autofarm.autoscorchingstar or not buffs["Scorching Star Aura"])) then
-				for k in pairs(tracked.tokenlink) do
-					if not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6 then
-						if not opts.ignorefield or getFieldAt(k.Position) then
-							if opts.ignorefield then
-								continue
-							end
-
-							if getFieldAt(k.Position) ~= currentField then
-								continue
-							end
-						end
-
-						if not opts.avoid or not isPathClear(k.Position, opts.avoid) then
-							linkDistance = distanceTo(k.Position, true)
-
-							if not bestToken or linkDistance < bestToken.d then
-								bestToken = { d = linkDistance, v = k }
-							end
-						end
-					end
+				-- Token selection ported from Atlas v1.2 (see tokenSys)
+				local pickedToken, pickedFallback = tokenSys.pick(opts, flameOverride)
+				if pickedToken then
+					return "Token", pickedToken
 				end
-
-				if bestToken then
-					return "Token", bestToken.v
-				end
-
-				for k in pairs(tracked.tokens) do
-					tokenIsCached = k.Name == true
-					icon = tokenIsCached and k.Icon or k.FrontDecal.Texture
-
-					if not (not opts.loot2 and not (not autofarm.ignorehoneytokens and not opts.loot or not (icon == "rbxassetid://1472135114" or icon == "rbxassetid://2028574353")) or not ((not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6) and not ((not opts.ignorefield or getFieldAt(k.Position)) and not (not opts.ignorefield and getFieldAt(k.Position) == currentField) or not (not opts.avoid or not isPathClear(k.Position, opts.avoid))))) then
-						tokenDistance = distanceTo(k.Position, true)
-
-						if not opts.ignoreprio and (not bestToken or tokenDistance < bestToken.d) and not ((not tokenIsCached or not k.Rainbow) and not (not tokenIsCached and k:FindFirstChild("Spots") or not ((not opts.loot or not tokenPriority.sprout[string.match(icon, "%d+")]) and not (not opts.loot and tokenPriority.autofarm[string.match(icon, "%d+")])))) then
-							bestToken = { d = tokenDistance, v = k }
-						elseif not opts.range or (opts.origin - k.Position).magnitude < opts.range then
-							buffName = buffNames[icon]
-							buffTimeLeft = nil
-
-							if buffName then
-								buffTile = secureCall(gameApi.BuffTile, buffName)
-
-								if buffTile then
-									timerStart = buffTile.TimerStart
-									timerDur = buffTile.TimerDur
-									buffTimeLeft = (buffTile.TimerDur - (os.time() - timerStart)) / timerDur
-								end
-							end
-
-							if (not fallbackToken or not ((not buffTimeLeft or not (not fallbackToken.timeleft or buffTimeLeft < fallbackToken.timeleft)) and not (not fallbackToken.timeleft and tokenDistance < fallbackToken.d))) and not (not opts.loot and not opts.skipoverlap and not (not cfg.autofarm.farmballoons2 and not cfg.autofarm.farmmarks or questTasks:check(k.Position))) then
-								fallbackToken = { d = tokenDistance, v = k, timeleft = buffTimeLeft }
-							end
-						end
-					end
-				end
-
-				if bestToken then
-					return "Token", bestToken.v
+				if pickedFallback and (not fallbackToken or pickedFallback.d < fallbackToken.d) then
+					fallbackToken = pickedFallback
 				end
 
 				if not opts.loot then
@@ -48745,64 +49078,13 @@ do
 			end
 
 			if not bestBloom then
-				for k in pairs(tracked.tokenlink) do
-					if not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6 then
-						if not opts.ignorefield or getFieldAt(k.Position) then
-							if opts.ignorefield then
-								continue
-							end
-
-							if getFieldAt(k.Position) ~= currentField then
-								continue
-							end
-						end
-
-						if not opts.avoid or not isPathClear(k.Position, opts.avoid) then
-							linkDistance = distanceTo(k.Position, true)
-
-							if not bestToken or linkDistance < bestToken.d then
-								bestToken = { d = linkDistance, v = k }
-							end
-						end
-					end
+				-- Token selection ported from Atlas v1.2 (see tokenSys)
+				local pickedToken, pickedFallback = tokenSys.pick(opts, flameOverride)
+				if pickedToken then
+					return "Token", pickedToken
 				end
-
-				if bestToken then
-					return "Token", bestToken.v
-				end
-
-				for k in pairs(tracked.tokens) do
-					tokenIsCached = k.Name == true
-					icon = tokenIsCached and k.Icon or k.FrontDecal.Texture
-
-					if not (not opts.loot2 and not (not autofarm.ignorehoneytokens and not opts.loot or not (icon == "rbxassetid://1472135114" or icon == "rbxassetid://2028574353")) or not ((not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6) and not ((not opts.ignorefield or getFieldAt(k.Position)) and not (not opts.ignorefield and getFieldAt(k.Position) == currentField) or not (not opts.avoid or not isPathClear(k.Position, opts.avoid))))) then
-						tokenDistance = distanceTo(k.Position, true)
-
-						if not opts.ignoreprio and (not bestToken or tokenDistance < bestToken.d) and not ((not tokenIsCached or not k.Rainbow) and not (not tokenIsCached and k:FindFirstChild("Spots") or not ((not opts.loot or not tokenPriority.sprout[string.match(icon, "%d+")]) and not (not opts.loot and tokenPriority.autofarm[string.match(icon, "%d+")])))) then
-							bestToken = { d = tokenDistance, v = k }
-						elseif not opts.range or (opts.origin - k.Position).magnitude < opts.range then
-							buffName = buffNames[icon]
-							buffTimeLeft = nil
-
-							if buffName then
-								buffTile = secureCall(gameApi.BuffTile, buffName)
-
-								if buffTile then
-									timerStart = buffTile.TimerStart
-									timerDur = buffTile.TimerDur
-									buffTimeLeft = (buffTile.TimerDur - (os.time() - timerStart)) / timerDur
-								end
-							end
-
-							if (not fallbackToken or not ((not buffTimeLeft or not (not fallbackToken.timeleft or buffTimeLeft < fallbackToken.timeleft)) and not (not fallbackToken.timeleft and tokenDistance < fallbackToken.d))) and not (not opts.loot and not opts.skipoverlap and not (not cfg.autofarm.farmballoons2 and not cfg.autofarm.farmmarks or questTasks:check(k.Position))) then
-								fallbackToken = { d = tokenDistance, v = k, timeleft = buffTimeLeft }
-							end
-						end
-					end
-				end
-
-				if bestToken then
-					return "Token", bestToken.v
+				if pickedFallback and (not fallbackToken or pickedFallback.d < fallbackToken.d) then
+					fallbackToken = pickedFallback
 				end
 
 				if not opts.loot then
@@ -49127,64 +49409,13 @@ do
 			opts.origin = bestBloom.v.Position
 			opts.range = 25
 
-			for k in pairs(tracked.tokenlink) do
-				if not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6 then
-					if not opts.ignorefield or getFieldAt(k.Position) then
-						if opts.ignorefield then
-							continue
-						end
-
-						if getFieldAt(k.Position) ~= currentField then
-							continue
-						end
-					end
-
-					if not opts.avoid or not isPathClear(k.Position, opts.avoid) then
-						linkDistance = distanceTo(k.Position, true)
-
-						if not bestToken or linkDistance < bestToken.d then
-							bestToken = { d = linkDistance, v = k }
-						end
-					end
-				end
+			-- Token selection ported from Atlas v1.2 (see tokenSys)
+			local pickedToken, pickedFallback = tokenSys.pick(opts, flameOverride)
+			if pickedToken then
+				return "Token", pickedToken
 			end
-
-			if bestToken then
-				return "Token", bestToken.v
-			end
-
-			for k in pairs(tracked.tokens) do
-				tokenIsCached = k.Name == true
-				icon = tokenIsCached and k.Icon or k.FrontDecal.Texture
-
-				if not (not opts.loot2 and not (not autofarm.ignorehoneytokens and not opts.loot or not (icon == "rbxassetid://1472135114" or icon == "rbxassetid://2028574353")) or not ((not opts.checkheight or math.abs(k.Position.Y - getRootPart().Position.Y) < 6) and not ((not opts.ignorefield or getFieldAt(k.Position)) and not (not opts.ignorefield and getFieldAt(k.Position) == currentField) or not (not opts.avoid or not isPathClear(k.Position, opts.avoid))))) then
-					tokenDistance = distanceTo(k.Position, true)
-
-					if not opts.ignoreprio and (not bestToken or tokenDistance < bestToken.d) and not ((not tokenIsCached or not k.Rainbow) and not (not tokenIsCached and k:FindFirstChild("Spots") or not ((not opts.loot or not tokenPriority.sprout[string.match(icon, "%d+")]) and not (not opts.loot and tokenPriority.autofarm[string.match(icon, "%d+")])))) then
-						bestToken = { d = tokenDistance, v = k }
-					elseif not opts.range or (opts.origin - k.Position).magnitude < opts.range then
-						buffName = buffNames[icon]
-						buffTimeLeft = nil
-
-						if buffName then
-							buffTile = secureCall(gameApi.BuffTile, buffName)
-
-							if buffTile then
-								timerStart = buffTile.TimerStart
-								timerDur = buffTile.TimerDur
-								buffTimeLeft = (buffTile.TimerDur - (os.time() - timerStart)) / timerDur
-							end
-						end
-
-						if (not fallbackToken or not ((not buffTimeLeft or not (not fallbackToken.timeleft or buffTimeLeft < fallbackToken.timeleft)) and not (not fallbackToken.timeleft and tokenDistance < fallbackToken.d))) and not (not opts.loot and not opts.skipoverlap and not (not cfg.autofarm.farmballoons2 and not cfg.autofarm.farmmarks or questTasks:check(k.Position))) then
-							fallbackToken = { d = tokenDistance, v = k, timeleft = buffTimeLeft }
-						end
-					end
-				end
-			end
-
-			if bestToken then
-				return "Token", bestToken.v
+			if pickedFallback and (not fallbackToken or pickedFallback.d < fallbackToken.d) then
+				fallbackToken = pickedFallback
 			end
 
 			if not opts.loot then
@@ -50053,21 +50284,7 @@ do
 		end
 
 		local function collectToken(token)
-			getHumanoid():MoveTo(token.Position)
-			local deadline = os.clock() + 1 + distanceTo(token.Position, true) / getHumanoid().WalkSpeed
-			local now = os.clock()
-
-			while true do
-				if not RunService.Heartbeat:Wait() or not ((token.Name == true or token.Parent) and not (distanceTo(token.Position) > 200)) then
-					return
-				elseif not (not (distanceTo(token.Position, true) < 4) and not (deadline < os.clock()) and not (os.clock() - now > 4)) then
-					break
-				end
-			end
-
-			tracked.tokenlink[token] = nil
-			tracked.tokens[token] = nil
-			return true
+			return tokenSys.collect(token)
 		end
 
 		collectTarget = function(options)
@@ -61752,6 +61969,11 @@ do
 				end
 			end
 
+			if cfg.toys.progamulet and progStarAmulet then
+				local ok, err = pcall(progStarAmulet, gameApi:Cache())
+				if not ok and err ~= "return" then logger.warn("Star Amulet upgrade:", err) end
+			end
+
 			if not badgeGateOpen then
 			else
 				local ok = not getTimer("Blender")
@@ -62602,6 +62824,8 @@ if not setupOk then
     return
 end
 
+tokenSys.install()
+
 do
 	local userId = localPlayer.UserId
 	if localPlayer.UserId and localPlayer.UserId > 0 and userId == localPlayer.UserId then
@@ -62737,7 +62961,8 @@ do
 				end, "autofarm", "autoscorchingstar")
 
 				farmFolder.AddSlider("Maximum Scorching Score", nil, 0, 250, "autofarm", "scorchingscore", { Left = true })
-				farmFolder.AddSwitch("Auto Line Up X-Flame", nil, "autofarm", "autoxflame")
+				farmFolder.AddSwitch("Auto Line Up X-Flame", function(enabled) tokenSys.watchAbilities(enabled) end, "autofarm", "autoxflame")
+				farmFolder.AddSlider("Minimum Scorching Tokens To Line Up", nil, 0, 29, "autofarm", "xflametokens", { Left = true })
 				farmFolder.AddSwitch("Auto Gummy Star", nil, "autofarm", "autogummystar")
 
 				farmFolder.AddSwitch("Farm Blooms", function(n)
@@ -64148,6 +64373,10 @@ local combinedIconIds = {}
 			controls["Hive Slot"] = Progression.AddLabel("Next hive slot: 0?")
 			controls["Auto Progression"] = Progression.AddSwitch("Auto Progression", nil, "toys", "prog")
 			Progression.AddSwitch("Show Blender Messages", nil, "toys", "progblender")
+			controls["Star Amulet Status"] = Progression.AddLabel("Star amulet: ?")
+			Progression.AddSwitch("Upgrade Star Amulet", nil, "toys", "progamulet")
+			Progression.AddSwitch("Reroll Star Amulet", nil, "toys", "progamuletreroll")
+			Progression.AddDropdown("Supreme Passive", { "Pop Star", "Scorching Star", "Gummy Star", "Guiding Star", "Star Shower", "Star Saw" }, nil, nil, "toys", "progpassive", { Multiple = true })
 
 			Progression.AddTextBox("Import Route", function(routeText)
 				if routeText == "" or not string.find(routeText, "{") or not string.find(routeText, "}") then
@@ -65117,6 +65346,34 @@ more accurate dodging]],
 					ScreenGui.Button.Visible = n
 				end, "misc", "mobiletoggle")
 
+				Debug.AddSwitch("Disable Roblox Leave Menu", function(n)
+					if not n then
+						connections:Cancel("noleavemenu")
+						return
+					end
+
+					if connections:Get("noleavemenu") then
+						return
+					end
+
+					local ok, page = pcall(function()
+						return getService("CoreGui").RobloxGui.SettingsClippingShield.SettingsShield.MenuContainer.Page.PageViewClipper.PageView.PageViewInnerFrame
+					end)
+
+					if not ok or not page then
+						ui.Notify("Disable Roblox Leave Menu", "Could not find the Roblox menu")
+						return
+					end
+
+					connections:Add("noleavemenu", RunService.Heartbeat:Connect(function()
+						local leavePage = page:FindFirstChild("LeaveGamePage")
+
+						if leavePage then
+							leavePage.Visible = false
+						end
+					end))
+				end, "misc", "noleavemenu", { Tooltip = "Hides the Leave Game page in the\nRoblox menu so you can't leave by accident" })
+
 				Debug.AddSwitch("Show Atlas Console", function(n)
 					logger.toggle(n)
 				end, "misc", "console")
@@ -65139,48 +65396,25 @@ Are you sure you want to enable it?]])
 
 				antiLagFolder.AddSwitch("Hide Tokens", function(n)
 					if n then
-						local n, p = pcall(function()
-							local u = require(ReplicatedStorage.CollectiblesAnimator)
+						if not tokenSys.install() and tokenPriority then
+							ui.Notify("Hide Tokens", "Failed to hook function:\n" .. tostring(tokenSys.hookError or "unknown error"))
+							return
+						end
 
-							if not isfunctionhooked(u.Spawn) then
-								local P
+						local collectibles = workspace:FindFirstChild("Collectibles")
 
-								P = hookfunction(u.Spawn, function(...)
-									if not ... or not tracked then
-										return P(...)
-									else
-										tokenFilter.TokenSpawn(...)
-									end
-								end)
-
-								hookfunction(u.AnimateCollect, function()
-								end)
-
-								hookfunction(u.Destroy, function()
-								end)
-
-								hookfunction(u.Update, function()
-								end)
-
-								tokenFilter.list[u.AnimateCollect] = true
-								tokenFilter.list[u.Destroy] = true
-								tokenFilter.list[u.Update] = true
-								tokenFilter.list[u.Spawn] = true
-								local P = workspace:FindFirstChild("Collectibles")
-
-								if P then
-									P:Destroy()
-									tracked.tokenlink = {}
-									tracked.tokens = {}
+						if collectibles then
+							for _, token in ipairs(collectibles:GetChildren()) do
+								local decal = token:FindFirstChild("FrontDecal")
+								if not cfg.antilag.honeytokens or (decal and decal.Texture == "rbxassetid://1472135114") then
+									token:Destroy()
 								end
 							end
-						end)
-
-						if not n then
-							ui.Notify("Hide Tokens", "Failed to hook function:\n" .. tostring(p))
 						end
 					end
 				end, "antilag", "tokens", { Hook = true })
+
+				antiLagFolder.AddSwitch("Only Hide Honey Tokens", nil, "antilag", "honeytokens", { Tooltip = "Requires Hide Tokens" })
 
 				antiLagFolder.AddSwitch("Hide Particles", function(n)
 					if n then
