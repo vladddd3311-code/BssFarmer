@@ -141,6 +141,39 @@ inspect.MouseButton1Click:Connect(function()
 		end
 	end
 	table.insert(report, "Клиентские модули: " .. table.concat(modules, ", "))
+	local okLocalBees, localBeesInfo = pcall(function()
+		local module = game:GetService("ReplicatedStorage"):FindFirstChild("LocalBees")
+		if not module then return "LocalBees не найден" end
+		local api = require(module)
+		if type(api) ~= "table" then return "LocalBees: " .. typeof(api) end
+		local result = { "--- LocalBees ---" }
+		local getter = getupvalue or (debug and debug.getupvalue)
+		local count = 0
+		for key, value in pairs(api) do
+			if type(key) == "string" then
+				count += 1
+				if count > 35 then break end
+				table.insert(result, key .. " = <" .. typeof(value) .. ">")
+				if type(value) == "function" and type(getter) == "function" then
+					for index = 1, 8 do
+						local ok, first, second = pcall(getter, value, index)
+						if not ok or (first == nil and second == nil) then break end
+						local captured = second ~= nil and second or first
+						if type(captured) == "table" then
+							local keys = {}
+							for capturedKey, capturedValue in pairs(captured) do
+								if #keys >= 12 then break end
+								table.insert(keys, tostring(capturedKey) .. ":" .. typeof(capturedValue))
+							end
+							table.insert(result, "  upvalue " .. index .. " {" .. table.concat(keys, ", ") .. "}")
+						end
+					end
+				end
+			end
+		end
+		return table.concat(result, "\n")
+	end)
+	table.insert(report, okLocalBees and tostring(localBeesInfo) or ("LocalBees ошибка: " .. tostring(localBeesInfo)))
 	local okEntities, entityInfo = pcall(function()
 		local module = require(game:GetService("ReplicatedStorage"):WaitForChild("LocalFlyingEntity", 5))
 		local getter = getupvalue or (debug and debug.getupvalue)
