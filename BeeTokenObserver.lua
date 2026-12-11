@@ -93,16 +93,44 @@ inspect.MouseButton1Click:Connect(function()
 	local bees = workspace:FindFirstChild("Bees")
 	if not bees then status.Text = "Папка workspace.Bees не найдена"; return end
 	local report = { "workspace.Bees: " .. #bees:GetChildren() .. " объектов" }
-	for i, bee in ipairs(bees:GetChildren()) do
+	local candidates = bees:GetChildren()
+	local characterRoot = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if characterRoot then
+		table.sort(candidates, function(a, b)
+			local function distance(object)
+				local part = object:IsA("BasePart") and object or object:FindFirstChildWhichIsA("BasePart", true)
+				return part and (part.Position - characterRoot.Position).Magnitude or math.huge
+			end
+			return distance(a) < distance(b)
+		end)
+	end
+	for i, bee in ipairs(candidates) do
 		if i > 5 then break end
 		table.insert(report, "--- " .. bee.Name .. " (" .. bee.ClassName .. ") ---")
 		for key, value in pairs(bee:GetAttributes()) do
 			table.insert(report, "attribute " .. key .. " = " .. tostring(value))
 		end
-		for j, child in ipairs(bee:GetChildren()) do
-			if j > 20 then break end
-			local value = child:IsA("ValueBase") and (" = " .. tostring(child.Value)) or ""
-			table.insert(report, child.Name .. " (" .. child.ClassName .. ")" .. value)
+		local shown = 0
+		for _, child in ipairs(bee:GetDescendants()) do
+			if child:IsA("ValueBase") or child:IsA("JointInstance") or child:IsA("WeldConstraint") or child:IsA("ObjectValue") then
+				shown += 1
+				if shown > 30 then break end
+				local value = child:IsA("ValueBase") and (" = " .. tostring(child.Value)) or ""
+				if child:IsA("JointInstance") or child:IsA("WeldConstraint") then
+					local function path(part) return part and part:GetFullName() or "nil" end
+					value = " Part0=" .. path(child.Part0) .. " Part1=" .. path(child.Part1)
+				end
+				table.insert(report, child:GetFullName() .. " (" .. child.ClassName .. ")" .. value)
+			end
+		end
+		if bee:IsA("BasePart") then
+			local ok, parts = pcall(function() return bee:GetConnectedParts(true) end)
+			if ok then
+				for j, part in ipairs(parts) do
+					if j > 10 then break end
+					table.insert(report, "connected: " .. part:GetFullName())
+				end
+			end
 		end
 	end
 	local text = table.concat(report, "\n")
