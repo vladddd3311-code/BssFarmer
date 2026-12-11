@@ -133,6 +133,14 @@ inspect.MouseButton1Click:Connect(function()
 			end
 		end
 	end
+	local modules = {}
+	for _, child in ipairs(game:GetService("ReplicatedStorage"):GetChildren()) do
+		local name = child.Name:lower()
+		if child:IsA("ModuleScript") and (name:find("bee") or name:find("swarm") or name:find("entity")) then
+			table.insert(modules, child.Name)
+		end
+	end
+	table.insert(report, "Клиентские модули: " .. table.concat(modules, ", "))
 	local okEntities, entityInfo = pcall(function()
 		local module = require(game:GetService("ReplicatedStorage"):WaitForChild("LocalFlyingEntity", 5))
 		local getter = getupvalue or (debug and debug.getupvalue)
@@ -160,6 +168,20 @@ inspect.MouseButton1Click:Connect(function()
 							or (kind == "string" or kind == "number" or kind == "boolean") and tostring(fieldValue)
 							or "<" .. kind .. ">"
 						table.insert(result, field .. " = " .. description)
+						if kind == "table" and (field:lower():find("owner") or field:lower():find("player") or field:lower():find("bee") or field:lower():find("messenger")) then
+							local nestedCount = 0
+							for nestedKey, nestedValue in pairs(fieldValue) do
+								if type(nestedKey) == "string" then
+									nestedCount += 1
+									if nestedCount > 20 then break end
+									local nestedType = typeof(nestedValue)
+									local nestedDescription = nestedType == "Instance" and nestedValue:GetFullName()
+										or (nestedType == "string" or nestedType == "number" or nestedType == "boolean") and tostring(nestedValue)
+										or "<" .. nestedType .. ">"
+									table.insert(result, "  " .. field .. "." .. nestedKey .. " = " .. nestedDescription)
+								end
+							end
+						end
 					end
 				end
 			end
