@@ -27,7 +27,7 @@ local title = Instance.new("TextLabel")
 title.Size = UDim2.new(1, -35, 0, 28)
 title.Position = UDim2.fromOffset(10, 0)
 title.BackgroundTransparency = 1
-title.Text = "Bee Token Observer — эксперимент"
+title.Text = "Мои пчёлы — вращение"
 title.TextColor3 = Color3.new(1, 1, 1)
 title.Font = Enum.Font.GothamBold
 title.TextSize = 13
@@ -47,7 +47,7 @@ local status = Instance.new("TextLabel")
 status.Position = UDim2.fromOffset(10, 29)
 status.Size = UDim2.new(1, -20, 0, 34)
 status.BackgroundTransparency = 1
-status.Text = "Ищу пчёл и токены..."
+status.Text = "Ищу твоих пчёл..."
 status.TextWrapped = true
 status.TextColor3 = Color3.fromRGB(255, 210, 115)
 status.TextXAlignment = Enum.TextXAlignment.Left
@@ -77,13 +77,6 @@ local function log(message)
 	feed.Text = table.concat(lines, "\n")
 end
 
-local function positionOf(object)
-	if object:IsA("BasePart") then return object.Position end
-	if object:IsA("Model") then return object:GetPivot().Position end
-	local part = object:FindFirstChildWhichIsA("BasePart", true)
-	return part and part.Position
-end
-
 local function belongsToPlayer(bee)
 	local function matches(value)
 		return value == player or value == player.Name or value == player.UserId
@@ -99,37 +92,6 @@ local function belongsToPlayer(bee)
 	return parent ~= nil and (parent.Name == player.Name or parent.Name == tostring(player.UserId))
 end
 
-local function tokenIcon(token)
-	local decal = token:FindFirstChildWhichIsA("Decal", true)
-	local image = token:FindFirstChildWhichIsA("ImageLabel", true)
-	local raw = decal and decal.Texture or image and image.Image or "неизвестен"
-	return tostring(raw):match("%d+") or tostring(raw)
-end
-
-local collectibles = workspace:FindFirstChild("Collectibles") or workspace:WaitForChild("Collectibles", 15)
-if collectibles then
-	table.insert(connections, collectibles.ChildAdded:Connect(function(token)
-		local spawnedAt = os.clock()
-		task.delay(0.15, function()
-			if not running or not token.Parent then return end
-			local pos = positionOf(token)
-			local best, bestDistance
-			for _, item in pairs(recent) do
-				if pos and spawnedAt >= item.time and spawnedAt - item.time <= 3 then
-					local distance = (pos - item.pos).Magnitude
-					if distance <= 20 and (not bestDistance or distance < bestDistance) then
-						best, bestDistance = item, distance
-					end
-				end
-			end
-			local bee = best and (best.name .. " | " .. string.format("%.2f сек, %.1f studs", spawnedAt - best.time, bestDistance)) or "не определена"
-			log("Токен " .. tokenIcon(token) .. " | пчела: " .. bee)
-		end)
-	end))
-else
-	log("Папка Collectibles не найдена")
-end
-
 local elapsed = 0
 table.insert(connections, RunService.Heartbeat:Connect(function(dt)
 	elapsed += dt
@@ -139,8 +101,10 @@ table.insert(connections, RunService.Heartbeat:Connect(function(dt)
 	if not bees then status.Text = "Папка workspace.Bees не найдена"; return end
 	local ownCount = 0
 	local now = os.clock()
-	for _, bee in ipairs(bees:GetChildren()) do
-		if belongsToPlayer(bee) then
+	local ownFolder = bees:FindFirstChild(player.Name) or bees:FindFirstChild(tostring(player.UserId))
+	local candidates = ownFolder and ownFolder:GetChildren() or bees:GetChildren()
+	for _, bee in ipairs(candidates) do
+		if ownFolder or belongsToPlayer(bee) then
 		ownCount += 1
 		local part = bee:IsA("BasePart") and bee or bee:FindFirstChildWhichIsA("BasePart", true)
 		if part then
@@ -153,13 +117,13 @@ table.insert(connections, RunService.Heartbeat:Connect(function(dt)
 				local speed = change / math.max(now - previous.time, 0.01)
 				if speed > 4 and (not recent[bee] or now - recent[bee].time > 2) then
 					recent[bee] = { name = bee.Name, pos = part.Position, time = now }
-					log("Вращение: " .. bee.Name .. " | токен пока неизвестен")
+					log("Вращение: " .. bee.Name .. " | вращается")
 				end
 			end
 		end
 		end
 	end
-	status.Text = "Твоих пчёл найдено: " .. ownCount .. ". Жду вращения и токены."
+	status.Text = "Твоих пчёл найдено: " .. ownCount .. ". Жду вращения."
 	for bee, item in pairs(recent) do if now - item.time > 3 then recent[bee] = nil end end
 	for bee in pairs(orientations) do if not bee.Parent then orientations[bee] = nil end end
 end))
