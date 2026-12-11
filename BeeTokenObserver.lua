@@ -64,7 +64,7 @@ status.Parent = frame
 
 local feed = Instance.new("TextLabel")
 feed.Position = UDim2.fromOffset(10, 65)
-feed.Size = UDim2.new(1, -20, 1, -75)
+feed.Size = UDim2.new(1, -20, 1, -105)
 feed.BackgroundTransparency = 1
 feed.TextColor3 = Color3.fromRGB(220, 230, 245)
 feed.TextXAlignment = Enum.TextXAlignment.Left
@@ -75,9 +75,47 @@ feed.TextWrapped = true
 feed.Text = "Ожидание событий..."
 feed.Parent = frame
 
+local inspect = Instance.new("TextButton")
+inspect.Size = UDim2.new(1, -20, 0, 25)
+inspect.Position = UDim2.new(0, 10, 1, -30)
+inspect.Text = "Скопировать структуру пчёл"
+inspect.TextColor3 = Color3.new(1, 1, 1)
+inspect.BackgroundColor3 = Color3.fromRGB(45, 65, 95)
+inspect.Font = Enum.Font.Gotham
+inspect.TextSize = 11
+inspect.Parent = frame
+Instance.new("UICorner", inspect).CornerRadius = UDim.new(0, 5)
+
 local lines, recent, orientations = {}, {}, {}
 local connections = {}
 local running = true
+inspect.MouseButton1Click:Connect(function()
+	local bees = workspace:FindFirstChild("Bees")
+	if not bees then status.Text = "Папка workspace.Bees не найдена"; return end
+	local report = { "workspace.Bees: " .. #bees:GetChildren() .. " объектов" }
+	for i, bee in ipairs(bees:GetChildren()) do
+		if i > 5 then break end
+		table.insert(report, "--- " .. bee.Name .. " (" .. bee.ClassName .. ") ---")
+		for key, value in pairs(bee:GetAttributes()) do
+			table.insert(report, "attribute " .. key .. " = " .. tostring(value))
+		end
+		for j, child in ipairs(bee:GetChildren()) do
+			if j > 20 then break end
+			local value = child:IsA("ValueBase") and (" = " .. tostring(child.Value)) or ""
+			table.insert(report, child.Name .. " (" .. child.ClassName .. ")" .. value)
+		end
+	end
+	local text = table.concat(report, "\n")
+	print("[BeeObserver] " .. text)
+	if type(setclipboard) == "function" then
+		local ok = pcall(setclipboard, text)
+		status.Text = ok and "Структура скопирована" or "Не удалось скопировать; смотри консоль"
+		inspect.Text = ok and "Скопировано! Вставь в чат" or "Смотри консоль"
+	else
+		status.Text = "Буфер недоступен; структура напечатана в консоль"
+		inspect.Text = "Структура в консоли F9"
+	end
+end)
 local function log(message)
 	table.insert(lines, 1, message)
 	while #lines > 7 do table.remove(lines) end
