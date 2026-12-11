@@ -251,7 +251,64 @@ local function belongsToPlayer(bee)
 		if marker and marker:IsA("ValueBase") then return matches(marker.Value) end
 	end
 	local parent = bee.Parent
-	return parent ~= nil and (parent.Name == player.Name or parent.Name == tostring(player.UserId))
+	if parent and (parent.Name == player.Name or parent.Name == tostring(player.UserId)) then return true end
+	return nil
+end
+
+local estimated = {}
+local nextEstimate = 0
+local estimateError
+local function estimateBees(bees, now)
+	if now < nextEstimate then return estimated end
+	nextEstimate = now + 2
+	local root = player.Character and player.Character:FindFirstChild("HumanoidRootPart")
+	if not root then estimated = {}; return estimated end
+	local ok, honeycomb = pcall(function()
+		local cache = require(game:GetService("ReplicatedStorage"):WaitForChild("ClientStatCache", 3))
+		return cache.Get(nil, "Honeycomb")
+	end)
+	if not ok or type(honeycomb) ~= "table" then
+		estimateError = "Нет доступа к данным улья"
+		estimated = {}
+		return estimated
+	end
+	estimateError = nil
+	local counts, candidates, selected = {}, {}, {}
+	local function normalize(name)
+		return tostring(name):lower():gsub("[^%a]", ""):gsub("bee$", "")
+	end
+	for _, column in pairs(honeycomb) do
+		if type(column) == "table" then
+			for _, cell in pairs(column) do
+				if type(cell) == "table" and type(cell.Type) == "string" then
+					local kind = normalize(cell.Type)
+					counts[kind] = (counts[kind] or 0) + 1
+				end
+			end
+		end
+	end
+	for _, bee in ipairs(bees:GetChildren()) do
+		local owner = belongsToPlayer(bee)
+		local part = bee:IsA("BasePart") and bee or bee:FindFirstChildWhichIsA("BasePart", true)
+		if part and owner ~= false then
+			local kind = normalize(bee:GetAttribute("BeeType") or bee:GetAttribute("Type") or bee.Name)
+			if counts[kind] then
+				table.insert(candidates, { bee = bee, kind = kind, distance = (part.Position - root.Position).Magnitude, confirmed = owner == true })
+			end
+		end
+	end
+	table.sort(candidates, function(a, b)
+		if a.confirmed ~= b.confirmed then return a.confirmed end
+		return a.distance < b.distance
+	end)
+	for _, item in ipairs(candidates) do
+		if counts[item.kind] and counts[item.kind] > 0 then
+			selected[item.bee] = true
+			counts[item.kind] -= 1
+		end
+	end
+	estimated = selected
+	return selected
 end
 
 local elapsed = 0
@@ -265,8 +322,9 @@ table.insert(connections, RunService.Heartbeat:Connect(function(dt)
 	local now = os.clock()
 	local ownFolder = bees:FindFirstChild(player.Name) or bees:FindFirstChild(tostring(player.UserId))
 	local candidates = ownFolder and ownFolder:GetChildren() or bees:GetChildren()
+	local ownBees = not ownFolder and estimateBees(bees, now)
 	for _, bee in ipairs(candidates) do
-		if ownFolder or belongsToPlayer(bee) then
+		if ownFolder or (ownBees and ownBees[bee]) then
 		ownCount += 1
 		local part = bee:IsA("BasePart") and bee or bee:FindFirstChildWhichIsA("BasePart", true)
 		if part then
@@ -285,7 +343,7 @@ table.insert(connections, RunService.Heartbeat:Connect(function(dt)
 		end
 		end
 	end
-	status.Text = "Твоих пчёл найдено: " .. ownCount .. ". Жду вращения."
+	status.Text = estimateError or ("Предположительно твоих: " .. ownCount .. ". Жду вращения.")
 	for bee, item in pairs(recent) do if now - item.time > 3 then recent[bee] = nil end end
 	for bee in pairs(orientations) do if not bee.Parent then orientations[bee] = nil end end
 end))
