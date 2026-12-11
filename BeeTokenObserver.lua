@@ -8,10 +8,17 @@ while not player do
 	player = Players.LocalPlayer
 end
 
+local playerGui = player:WaitForChild("PlayerGui")
+if type(_G.BeeTokenObserverCleanup) == "function" then
+	pcall(_G.BeeTokenObserverCleanup)
+end
+local oldGui = playerGui:FindFirstChild("BeeTokenObserver")
+if oldGui then oldGui:Destroy() end
+
 local gui = Instance.new("ScreenGui")
 gui.Name = "BeeTokenObserver"
 gui.ResetOnSpawn = false
-gui.Parent = player:WaitForChild("PlayerGui")
+gui.Parent = playerGui
 
 local frame = Instance.new("Frame")
 frame.Size = UDim2.fromOffset(340, 220)
@@ -128,9 +135,12 @@ table.insert(connections, RunService.Heartbeat:Connect(function(dt)
 	for bee in pairs(orientations) do if not bee.Parent then orientations[bee] = nil end end
 end))
 
-close.MouseButton1Click:Connect(function()
+local function cleanup()
 	running = false
 	for _, connection in ipairs(connections) do connection:Disconnect() end
 	gui:Destroy()
-end)
+	if _G.BeeTokenObserverCleanup == cleanup then _G.BeeTokenObserverCleanup = nil end
+end
+_G.BeeTokenObserverCleanup = cleanup
+close.MouseButton1Click:Connect(cleanup)
 
