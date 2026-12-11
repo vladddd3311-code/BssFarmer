@@ -76,6 +76,7 @@ local cfg = {
 		autoxflame = false,
 		xflametokens = 0,
 		tokentiming = false,
+		prioritybees = false,
 		autoscorchingstar = true,
 		scorchingscore = 0,
 		autoguidingstar = false,
@@ -7662,6 +7663,8 @@ do
 		local bees = workspace:FindFirstChild("Bees")
 		local root = getRootPart()
 		if not bees or not root then return end
+		local best, bestRank, bestDistance
+		local priorities = cfg.autofarm.prioritybees
 		for _, bee in ipairs(bees:GetChildren()) do
 			if belongsToPlayer(bee) then
 				local part = bee:IsA("BasePart") and bee or bee:FindFirstChildWhichIsA("BasePart", true)
@@ -7677,12 +7680,31 @@ do
 						local field = getFieldAt(part.Position)
 						if speed > 4 and distance > 4 and distance < 20 and now - (beeLastSeen[bee] or 0) > 3
 							and field and field.Name == currentFieldName then
-							beeLastSeen[bee] = now
-							return part.Position
+							local beeType = bee:GetAttribute("BeeType") or bee:GetAttribute("Type") or bee:GetAttribute("BeeName")
+							if type(beeType) ~= "string" then
+								for _, key in ipairs({ "BeeType", "Type", "BeeName" }) do
+									local value = bee:FindFirstChild(key, true)
+									if value and value:IsA("StringValue") then beeType = value.Value; break end
+								end
+							end
+							beeType = tostring(beeType or bee.Name):lower():gsub("[^%a]", ""):gsub("bee$", "")
+							local rank = 0
+							if type(priorities) == "table" then
+								for name, selected in pairs(priorities) do
+									if selected and tostring(name):lower():gsub("[^%a]", ""):gsub("bee$", "") == beeType then rank = 1; break end
+								end
+							end
+							if not best or rank > bestRank or (rank == bestRank and distance < bestDistance) then
+								best, bestRank, bestDistance = { bee = bee, position = part.Position }, rank, distance
+							end
 						end
 					end
 				end
 			end
+		end
+		if best then
+			beeLastSeen[best.bee] = now
+			return best.position
 		end
 	end
 
@@ -63210,6 +63232,14 @@ local combinedIconIds = {}
                         end)
                     end
                 end
+				farmFolder.AddDropdown("Priority Bees", {
+					"Basic", "Bomber", "Brave", "Bumble", "Cool", "Hasty", "Looker", "Rad", "Rascal", "Stubborn",
+					"Bubble", "Bucko", "Commander", "Demo", "Exhausted", "Fire", "Frosty", "Honey", "Rage", "Riley", "Shocked",
+					"Baby", "Carpenter", "Demon", "Diamond", "Lion", "Music", "Ninja", "Shy",
+					"Buoyant", "Fuzzy", "Precise", "Spicy", "Tadpole", "Vector",
+					"Bear", "Cobalt", "Crimson", "Digital", "Festive", "Gummy", "Photon", "Puppy", "Tabby", "Vicious", "Windy",
+				}, nil, nil, "autofarm", "prioritybees", { Multiple = true, Tooltip = "Prioritizes selected bee types during Token Timing. Other bees remain eligible." })
+
 				farmFolder.AddDropdown("Priority Tokens", combinedIconIds, true, function(n)
 					for name,id in pairs(combinedIconIds) do tokenPriority.autofarm[id]=n[name] and true or nil end
 					for G, u in pairs(buffIconIds) do
