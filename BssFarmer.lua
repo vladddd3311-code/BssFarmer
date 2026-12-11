@@ -75,6 +75,7 @@ local cfg = {
 		autogummystar = true,
 		autoxflame = false,
 		xflametokens = 0,
+		tokentiming = false,
 		autoscorchingstar = true,
 		scorchingscore = 0,
 		autoguidingstar = false,
@@ -7632,6 +7633,57 @@ do
 		end
 
 		return (state.scorchingTokens ~= nil and state.scorchingTokens >= minimum) or buffs["Scorching Star Aura"] ~= nil
+	end
+
+	-- An experimental proximity estimate, not a server token prediction.
+	local beeAngles = setmetatable({}, { __mode = "k" })
+	local beeLastSeen = setmetatable({}, { __mode = "k" })
+	local nextBeeScan = 0
+	local function belongsToPlayer(bee)
+		local function matches(value)
+			return value == localPlayer or value == localPlayer.Name or value == localPlayer.UserId
+				or tostring(value) == tostring(localPlayer.UserId)
+		end
+		for _, key in ipairs({ "Owner", "Player", "OwnerName", "PlayerName", "OwnerId", "UserId" }) do
+			local attribute = bee:GetAttribute(key)
+			if attribute ~= nil then return matches(attribute) end
+			local child = bee:FindFirstChild(key, true)
+			if child and child:IsA("ValueBase") then return matches(child.Value) end
+		end
+		local parent = bee.Parent
+		return parent ~= nil and (parent.Name == localPlayer.Name or parent.Name == tostring(localPlayer.UserId))
+	end
+
+	function tokenSys.predictBee()
+		if not cfg.autofarm.tokentiming or cfg.antilag.bees or connections:Get("bees") or state.stop then return end
+		local now = os.clock()
+		if now < nextBeeScan then return end
+		nextBeeScan = now + 0.15
+		local bees = workspace:FindFirstChild("Bees")
+		local root = getRootPart()
+		if not bees or not root then return end
+		for _, bee in ipairs(bees:GetChildren()) do
+			if belongsToPlayer(bee) then
+				local part = bee:IsA("BasePart") and bee or bee:FindFirstChildWhichIsA("BasePart", true)
+				if part then
+					local direction = part.CFrame.LookVector
+					local angle = math.atan2(direction.X, direction.Z)
+					local previous = beeAngles[bee]
+					beeAngles[bee] = { angle = angle, time = now }
+					if previous and now - previous.time < 1 then
+						local difference = math.abs(math.atan2(math.sin(angle - previous.angle), math.cos(angle - previous.angle)))
+						local speed = difference / math.max(now - previous.time, 0.01)
+						local distance = (part.Position - root.Position).Magnitude
+						local field = getFieldAt(part.Position)
+						if speed > 4 and distance > 4 and distance < 20 and now - (beeLastSeen[bee] or 0) > 3
+							and field and field.Name == currentFieldName then
+							beeLastSeen[bee] = now
+							return part.Position
+						end
+					end
+				end
+			end
+		end
 	end
 
 	-- Walks straight at the token; stops when it is within 4 studs, gone, or the character is stuck
@@ -50288,6 +50340,15 @@ do
 		end
 
 		collectTarget = function(options)
+			if cfg.autofarm.tokentiming and not cfg.antilag.bees and not connections:Get("bees")
+				and not options.loot and not options.rbc and not options.avoid then
+				local predicted = tokenSys.predictBee()
+				if predicted then
+					getHumanoid():MoveTo(predicted)
+					task.wait(0.15)
+					return true
+				end
+			end
 			local targetKind, targetObject = pickTarget(options)
 			if targetKind == "Token" then
 				return collectToken(targetObject)
@@ -62955,6 +63016,15 @@ do
 				Farming.Toggle(true)
 				controls.Farming = Farming
 				farmFolder.AddSwitch("Auto Pop Star", nil, "autofarm", "autopopstar")
+				local timingSwitch
+				timingSwitch = farmFolder.AddSwitch("Token Timing (Experimental)", function(enabled)
+					if enabled and (cfg.antilag.bees or connections:Get("bees")) then
+						cfg.autofarm.tokentiming = false
+						ui.Notify("Token Timing", "Disable Hide Bees and rejoin to restore the bees first.")
+						task.defer(function() if timingSwitch then timingSwitch.Set(false) end end)
+					end
+				end, "autofarm", "tokentiming", { Tooltip = "Experimental: briefly moves towards your spinning bee. Token type and exact spawn position are not known." })
+				controls["Token Timing"] = timingSwitch
 
 				farmFolder.AddSwitch("Auto Scorching Star", function(n)
 					watchFlames(n)
@@ -65592,6 +65662,9 @@ Are you sure you want to enable it?]])
 				end, "antilag", "stations", { Hook = true })
 
 				antiLagFolder.AddSwitch("Hide Bees", function(n)
+					if n and controls["Token Timing"] then
+						controls["Token Timing"].Set(false)
+					end
 					if n and not connections:Get("bees") then
 						for n, n in ipairs(workspace.Bees:GetChildren()) do
 							n:Destroy()
