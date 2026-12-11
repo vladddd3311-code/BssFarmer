@@ -7640,6 +7640,8 @@ do
 	local beeAngles = setmetatable({}, { __mode = "k" })
 	local beeLastSeen = setmetatable({}, { __mode = "k" })
 	local nextBeeScan = 0
+	local estimatedBees = {}
+	local nextEstimate = 0
 	local function belongsToPlayer(bee)
 		local function matches(value)
 			return value == localPlayer or value == localPlayer.Name or value == localPlayer.UserId
@@ -7652,7 +7654,54 @@ do
 			if child and child:IsA("ValueBase") then return matches(child.Value) end
 		end
 		local parent = bee.Parent
-		return parent ~= nil and (parent.Name == localPlayer.Name or parent.Name == tostring(localPlayer.UserId))
+		if parent and (parent.Name == localPlayer.Name or parent.Name == tostring(localPlayer.UserId)) then return true end
+		return nil
+	end
+
+	local function estimateOwnBees(bees, root, now)
+		if now < nextEstimate then return estimatedBees end
+		nextEstimate = now + 2
+		local ok, honeycomb = pcall(gameApi.Cache, gameApi, "Honeycomb")
+		if not ok or type(honeycomb) ~= "table" then
+			estimatedBees = {}
+			return estimatedBees
+		end
+		local counts, candidates, selected = {}, {}, {}
+		local function normalize(name)
+			return tostring(name):lower():gsub("[^%a]", ""):gsub("bee$", "")
+		end
+		for _, column in pairs(honeycomb) do
+			if type(column) == "table" then
+				for _, cell in pairs(column) do
+					if type(cell) == "table" and type(cell.Type) == "string" then
+						local kind = normalize(cell.Type)
+						counts[kind] = (counts[kind] or 0) + 1
+					end
+				end
+			end
+		end
+		for _, bee in ipairs(bees:GetChildren()) do
+			local owner = belongsToPlayer(bee)
+			local part = bee:IsA("BasePart") and bee or bee:FindFirstChildWhichIsA("BasePart", true)
+			if part and owner ~= false then
+				local kind = normalize(bee:GetAttribute("BeeType") or bee:GetAttribute("Type") or bee.Name)
+				if counts[kind] then
+					table.insert(candidates, { bee = bee, kind = kind, distance = (part.Position - root.Position).Magnitude, confirmed = owner == true })
+				end
+			end
+		end
+		table.sort(candidates, function(a, b)
+			if a.confirmed ~= b.confirmed then return a.confirmed end
+			return a.distance < b.distance
+		end)
+		for _, entry in ipairs(candidates) do
+			if counts[entry.kind] and counts[entry.kind] > 0 then
+				selected[entry.bee] = true
+				counts[entry.kind] -= 1
+			end
+		end
+		estimatedBees = selected
+		return selected
 	end
 
 	function tokenSys.predictBee()
@@ -7663,10 +7712,11 @@ do
 		local bees = workspace:FindFirstChild("Bees")
 		local root = getRootPart()
 		if not bees or not root then return end
+		local ownBees = estimateOwnBees(bees, root, now)
 		local best, bestRank, bestDistance
 		local priorities = cfg.autofarm.prioritybees
 		for _, bee in ipairs(bees:GetChildren()) do
-			if belongsToPlayer(bee) then
+			if ownBees[bee] then
 				local part = bee:IsA("BasePart") and bee or bee:FindFirstChildWhichIsA("BasePart", true)
 				if part then
 					local direction = part.CFrame.LookVector
