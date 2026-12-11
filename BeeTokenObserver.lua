@@ -133,6 +133,40 @@ inspect.MouseButton1Click:Connect(function()
 			end
 		end
 	end
+	local okEntities, entityInfo = pcall(function()
+		local module = require(game:GetService("ReplicatedStorage"):WaitForChild("LocalFlyingEntity", 5))
+		local getter = getupvalue or (debug and debug.getupvalue)
+		if type(getter) ~= "function" then return "getupvalue недоступен" end
+		local first, second = getter(module.Destroy, 3)
+		local groups = type(first) == "table" and first or second
+		if type(groups) ~= "table" then return "Таблица объектов не найдена" end
+		local group = groups.Bee
+		if type(group) ~= "table" then return "Группа Bee не найдена" end
+		local result = { "--- LocalFlyingEntity.Bee ---" }
+		local count = 0
+		for key, value in pairs(group) do
+			local entity = type(key) == "table" and key or type(value) == "table" and value
+			if entity then
+				count += 1
+				if count > 3 then break end
+				table.insert(result, "Объект " .. count)
+				local fields = 0
+				for field, fieldValue in pairs(entity) do
+					if type(field) == "string" then
+						fields += 1
+						if fields > 35 then break end
+						local kind = typeof(fieldValue)
+						local description = kind == "Instance" and fieldValue:GetFullName()
+							or (kind == "string" or kind == "number" or kind == "boolean") and tostring(fieldValue)
+							or "<" .. kind .. ">"
+						table.insert(result, field .. " = " .. description)
+					end
+				end
+			end
+		end
+		return table.concat(result, "\n")
+	end)
+	table.insert(report, okEntities and tostring(entityInfo) or ("LocalFlyingEntity: " .. tostring(entityInfo)))
 	local text = table.concat(report, "\n")
 	print("[BeeObserver] " .. text)
 	if type(setclipboard) == "function" then
