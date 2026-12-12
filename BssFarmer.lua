@@ -63120,29 +63120,11 @@ do
 		camera.FieldOfView = 35
 		local distance = math.max(copy.Size.X, copy.Size.Y, copy.Size.Z, 1) * 2.8
 		local target = copy.Position
-		camera.CFrame = CFrame.lookAt((copy.CFrame * CFrame.new(0, 0, -distance)).Position, target)
+		local faceDecal = large and (copy:FindFirstChild("face", true) or copy:FindFirstChildWhichIsA("Decal", true))
+		local direction = faceDecal and faceDecal:IsA("Decal") and Vector3.FromNormalId(faceDecal.Face) or Vector3.new(0, 0, -1)
+		camera.CFrame = CFrame.lookAt(copy.CFrame:PointToWorldSpace(direction * distance), target)
 		camera.Parent = view
 		view.CurrentCamera = camera
-		if large then
-			local function facePart(x, y, width, height, color)
-				local feature = Instance.new("Frame")
-				feature.AnchorPoint = Vector2.new(0.5, 0.5)
-				feature.Position = UDim2.new(0.5, x, 0, y)
-				feature.Size = UDim2.fromOffset(width, height)
-				feature.BackgroundColor3 = color
-				feature.BorderSizePixel = 0
-				feature.ZIndex = view.ZIndex + 1
-				feature.Parent = view
-				local round = Instance.new("UICorner")
-				round.CornerRadius = UDim.new(1, 0)
-				round.Parent = feature
-			end
-			local darkBear = place.name == "Black Bear" or place.name == "Brown Bear" or place.name == "Science Bear"
-			local faceColor = darkBear and Color3.fromRGB(248, 240, 220) or Color3.fromRGB(35, 30, 28)
-			facePart(-4, 13, 3, 3, faceColor)
-			facePart(4, 13, 3, 3, faceColor)
-			facePart(0, 19, 5, 2, faceColor)
-		end
 		place.dot.PlaceIcon.Visible = false
 	end
 	local honeycombs = workspace:FindFirstChild("Honeycombs")
