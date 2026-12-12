@@ -2009,8 +2009,8 @@ do
 		ScrollingFrame.ElasticBehavior = Enum.ElasticBehavior.Never
 		ScrollingFrame.ScrollBarThickness = 6
 		ScrollingFrame.ScrollingDirection = Enum.ScrollingDirection.XY
-		ScrollingFrame.Position = UDim2.new(0, 5, 0, 30)
-		ScrollingFrame.Size = UDim2.new(1, -10, 1, -35)
+		ScrollingFrame.Position = UDim2.new(0, 5, 0, 66)
+		ScrollingFrame.Size = UDim2.new(1, -112, 1, -71)
 		ScrollingFrame.Parent = Frame8
 		local UIListLayout3 = Instance.new("UIListLayout")
 		UIListLayout3.SortOrder = Enum.SortOrder.LayoutOrder
@@ -2072,6 +2072,97 @@ do
 		local pendingLogs = {}
 		local consoleLines = {}
 		local consoleLabels = {}
+		local currentCategory = "Все"
+		local categories = {
+			{ "Все", {} },
+			{ "Грибы", { "puffshroom", "puffshrooms", "mushroom", "гриб" } },
+			{ "Ростки", { "sprout", "рост" } },
+			{ "Ресурсы", { "resource", "inventory", "item", "token", "loot", "drop", "ресурс", "токен" } },
+			{ "Фарм", { "farm", "field", "pollen", "honey", "collect", "фарм", "поле", "мед" } },
+			{ "Плантеры", { "planter", "nectar", "плантер", "нектар" } },
+			{ "Квесты", { "quest", "квест" } },
+			{ "Бой", { "combat", "mob", "monster", "boss", "kill", "attack", "бой", "моб" } },
+			{ "Ошибки", { "[error]", "[warn]", "error", "fail", "ошиб" } },
+		}
+		local search = Instance.new("TextBox")
+		search.Name = "ConsoleSearch"
+		search.Position = UDim2.fromOffset(6, 31)
+		search.Size = UDim2.new(1, -113, 0, 28)
+		search.BackgroundColor3 = Color3.fromRGB(27, 39, 57)
+		search.BackgroundTransparency = 0.1
+		search.BorderSizePixel = 0
+		search.ClearTextOnFocus = false
+		search.PlaceholderText = "Поиск в консоли..."
+		search.Text = ""
+		search.TextColor3 = Color3.fromRGB(235, 242, 255)
+		search.PlaceholderColor3 = Color3.fromRGB(150, 164, 185)
+		search.Font = Enum.Font.Gotham
+		search.TextSize = 12
+		search.TextXAlignment = Enum.TextXAlignment.Left
+		search.Parent = Frame8
+		local searchCorner = Instance.new("UICorner")
+		searchCorner.CornerRadius = UDim.new(0, 6)
+		searchCorner.Parent = search
+		local searchPadding = Instance.new("UIPadding")
+		searchPadding.PaddingLeft = UDim.new(0, 8)
+		searchPadding.Parent = search
+		local filterBox = Instance.new("ScrollingFrame")
+		filterBox.Name = "ConsoleFilters"
+		filterBox.Position = UDim2.new(1, -101, 0, 31)
+		filterBox.Size = UDim2.new(0, 96, 1, -36)
+		filterBox.BackgroundTransparency = 1
+		filterBox.BorderSizePixel = 0
+		filterBox.ScrollBarThickness = 3
+		filterBox.AutomaticCanvasSize = Enum.AutomaticSize.Y
+		filterBox.CanvasSize = UDim2.new()
+		filterBox.Parent = Frame8
+		local filterLayout = Instance.new("UIListLayout")
+		filterLayout.SortOrder = Enum.SortOrder.LayoutOrder
+		filterLayout.Padding = UDim.new(0, 3)
+		filterLayout.Parent = filterBox
+		local filterButtons = {}
+		local function matchesFilter(label)
+			local text = string.lower(label.Text)
+			local query = string.lower(search.Text)
+			if query ~= "" and not string.find(text, query, 1, true) then return false end
+			if currentCategory == "Все" then return true end
+			for _, category in ipairs(categories) do
+				if category[1] == currentCategory then
+					for _, keyword in ipairs(category[2]) do
+						if string.find(text, keyword, 1, true) then return true end
+					end
+				end
+			end
+			return false
+		end
+		local function refreshFilter()
+			for _, label in ipairs(consoleLabels) do
+				if label.Parent then label.Visible = matchesFilter(label) end
+			end
+			for name, button in pairs(filterButtons) do
+				button.BackgroundColor3 = name == currentCategory and Color3.fromRGB(53, 91, 145) or Color3.fromRGB(27, 39, 57)
+			end
+		end
+		for index, category in ipairs(categories) do
+			local button = Instance.new("TextButton")
+			button.Name = "ConsoleFilter"
+			button.LayoutOrder = index
+			button.Size = UDim2.new(1, -4, 0, 26)
+			button.BackgroundColor3 = Color3.fromRGB(27, 39, 57)
+			button.BorderSizePixel = 0
+			button.TextColor3 = Color3.fromRGB(235, 242, 255)
+			button.Font = Enum.Font.Gotham
+			button.TextSize = 11
+			button.Text = category[1]
+			button.Parent = filterBox
+			local corner = Instance.new("UICorner")
+			corner.CornerRadius = UDim.new(0, 6)
+			corner.Parent = button
+			filterButtons[category[1]] = button
+			button.MouseButton1Click:Connect(function() currentCategory = category[1]; refreshFilter() end)
+		end
+		search:GetPropertyChangedSignal("Text"):Connect(refreshFilter)
+		refreshFilter()
 
 		logger.print = function(level, textColor3, ...)
 			local args = { ... }
@@ -2114,10 +2205,11 @@ do
 				TextLabel3.TextColor3 = textColor3
 				TextLabel3.TextXAlignment = Enum.TextXAlignment.Left
 				TextLabel3.Size = UDim2.new(0, textSize.X, 0, 15)
+				TextLabel3.Visible = matchesFilter(TextLabel3)
 				TextLabel3.Parent = ScrollingFrame
 				table.insert(consoleLabels, TextLabel3)
 
-				if #consoleLabels > 30 then
+				if #consoleLabels > 300 then
 					local oldestLabel = table.remove(consoleLabels, 1)
 
 					oldestLabel:Destroy()
