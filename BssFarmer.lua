@@ -7838,8 +7838,8 @@ do
 			error("return", 0)
 		end
 
-		if cfg.vars.tweenspeed > 40 then
-			cfg.vars.tweenspeed = 40
+		if cfg.vars.tweenspeed > 60 then
+			cfg.vars.tweenspeed = 60
 		elseif cfg.vars.tweenspeed < 1 then
 			cfg.vars.tweenspeed = 1
 		end
@@ -65220,12 +65220,12 @@ more accurate dodging]],
 				local walkSpeedSlider = nil
 				local multiplierSlider = nil
 
-				if cfg.vars.walkspeed > 90 then
-					cfg.vars.walkspeed = 90
+				if cfg.vars.walkspeed > 150 then
+					cfg.vars.walkspeed = 150
 				end
 
-				if cfg.vars.tweenspeed > 40 then
-					cfg.vars.tweenspeed = 40
+				if cfg.vars.tweenspeed > 60 then
+					cfg.vars.tweenspeed = 60
 				end
 
 				Movement.AddSwitch("Enable Walk Speed", function(enabled)
@@ -65307,10 +65307,21 @@ more accurate dodging]],
 					end
 				end, "vars", "walkdynamic")
 
-				walkSpeedSlider = Movement.AddSlider("Walk Speed", nil, 30, 90, "vars", "walkspeed", { Left = true })
+				local walkSpeedWarned = cfg.vars.walkspeed > 90
+				local tweenSpeedWarned = cfg.vars.tweenspeed > 30
+				walkSpeedSlider = Movement.AddSlider("Walk Speed", function(value)
+					if value > 90 and not walkSpeedWarned then
+						ui.Notify("Detection warning", "Walk Speed above 90 may be detected.")
+					end
+					walkSpeedWarned = value > 90
+				end, 30, 150, "vars", "walkspeed", { Left = true })
 				multiplierSlider = Movement.AddSlider("Walk Speed Multiplier", nil, 1, 2, "vars", "walkspeed2", { Left = true, Decimal = true })
 
-				tweenSpeedSlider = Movement.AddSlider("Tween Speed", function()
+				tweenSpeedSlider = Movement.AddSlider("Tween Speed", function(value)
+					if value > 30 and not tweenSpeedWarned then
+						ui.Notify("Detection warning", "Tween Speed above 30 may be detected.")
+					end
+					tweenSpeedWarned = value > 30
 					if threads:Get("Autofarm") then
 						threads:Cancel("Autofarm")
 						stopMovement()
@@ -65319,7 +65330,7 @@ more accurate dodging]],
 							threads:Add("Autofarm", autofarmLoop)
 						end
 					end
-				end, 1, 40, "vars", "tweenspeed", { Left = true })
+				end, 1, 60, "vars", "tweenspeed", { Left = true })
 
 				Movement.Toggle(true, true)
 				dynamicSpeedSwitch.Set(cfg.vars.walkdynamic)
