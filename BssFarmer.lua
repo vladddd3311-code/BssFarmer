@@ -63030,6 +63030,19 @@ do
 			if anchor and anchor:IsA("BasePart") then addPlace(hive.Name, anchor.Position, Color3.fromRGB(199, 155, 255), 8) end
 		end
 	end
+	local npcs = workspace:FindFirstChild("NPCs")
+	if npcs then
+		for _, npc in ipairs(npcs:GetChildren()) do
+			if npc.Name:lower():find("bear", 1, true) then
+				local platform = npc:FindFirstChild("Platform")
+				if platform and platform:IsA("BasePart") then
+					addPlace(npc.Name, platform.Position, Color3.fromRGB(225, 202, 160), 10)
+					places[#places].bear = true
+					places[#places].dot.BackgroundColor3 = Color3.fromRGB(202, 158, 109)
+				end
+			end
+		end
+	end
 	local caption = Instance.new("TextLabel")
 	caption.Name = "MapCaption"
 	caption.Position = UDim2.fromOffset(10, 8)
@@ -63046,6 +63059,8 @@ do
 		local width, height = map.AbsoluteSize.X, map.AbsoluteSize.Y
 		if width < 100 or height < 100 then return end
 		table.sort(places, function(a, b)
+			if (a.bear == true) ~= (b.bear == true) then return b.bear == true end
+			if a.bear and b.bear then return a.name < b.name end
 			if a.position.Z ~= b.position.Z then return a.position.Z < b.position.Z end
 			return a.name < b.name
 		end)
@@ -63118,8 +63133,19 @@ do
 	end
 	local function flyToPlace(place)
 		if state.tweennoclip then ui.Notify("Minimap", "A flight is already in progress."); return end
+		local destination = place.position
+		if place.name == "Ant Field" then
+			local toys = workspace:FindFirstChild("Toys")
+			local challenge = toys and toys:FindFirstChild("Ant Challenge")
+			local platform = challenge and challenge:FindFirstChild("Platform")
+			if not platform or not platform:IsA("BasePart") then
+				ui.Notify("Minimap", "Ant Challenge entrance platform not found.")
+				return
+			end
+			destination = platform.Position
+		end
 		if not stopAutoForTravel() then return end
-		selected = place.position + Vector3.new(0, 5, 0)
+		selected = destination + Vector3.new(0, 5, 0)
 		targetMarker.Position = place.dot.Position + UDim2.fromOffset(0, -22)
 		targetMarker.Visible = true
 		hint.Text = "Target: " .. place.name
