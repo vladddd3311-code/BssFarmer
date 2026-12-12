@@ -65382,19 +65382,26 @@ more accurate dodging]],
 							local character = localPlayer.Character
 							local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 							local root = character and character:FindFirstChild("HumanoidRootPart")
-							if not humanoid or not root or humanoid.Health <= 0 or humanoid.Sit
-								or humanoid.FloorMaterial == Enum.Material.Air or state.tweennoclip
-								or root:FindFirstChildOfClass("AlignPosition") then
+							if not humanoid or not root or humanoid.Health <= 0 or humanoid.Sit then
 								return
 							end
 							local velocity = root.AssemblyLinearVelocity
 							local direction = humanoid.MoveDirection
+							local isTweening = state.tweennoclip ~= nil
+							local alignment = isTweening and root:FindFirstChildOfClass("AlignPosition")
+							if isTweening then
+								if not alignment then return end
+								direction = alignment.Position - root.Position
+								if Vector3.new(direction.X, 0, direction.Z).Magnitude < 8 then return end
+							elseif root:FindFirstChildOfClass("AlignPosition") then
+								return
+							end
 							local horizontal = Vector3.new(velocity.X, 0, velocity.Z)
 							if direction.Magnitude > 0.01 then
 								local desired = Vector3.new(direction.X, 0, direction.Z)
 								if desired.Magnitude > 0.01 then
 									local speed = horizontal.Magnitude
-									local corrected = horizontal:Lerp(desired.Unit * speed, 0.5)
+									local corrected = horizontal:Lerp(desired.Unit * speed, isTweening and 0.15 or 0.5)
 									if corrected.Magnitude > 0.01 then
 										corrected = corrected.Unit * speed
 									else
@@ -65402,7 +65409,7 @@ more accurate dodging]],
 									end
 									root.AssemblyLinearVelocity = Vector3.new(corrected.X, velocity.Y, corrected.Z)
 								end
-							elseif not cfg.autofarm.enabled and horizontal.Magnitude > 0.01 then
+							elseif not cfg.autofarm.enabled and humanoid.FloorMaterial ~= Enum.Material.Air and horizontal.Magnitude > 0.01 then
 								root.AssemblyLinearVelocity = Vector3.new(0, velocity.Y, 0)
 							end
 						end))
