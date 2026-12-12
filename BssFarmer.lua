@@ -66015,8 +66015,10 @@ more accurate dodging]],
 							local velocity = root.AssemblyLinearVelocity
 							local direction = humanoid.MoveDirection
 							local humanoidState = humanoid:GetState()
-							if state.tweennoclip or root:FindFirstChildOfClass("AlignPosition") or humanoid.FloorMaterial == Enum.Material.Air
-								or (humanoidState ~= Enum.HumanoidStateType.Running and humanoidState ~= Enum.HumanoidStateType.RunningNoPhysics) then
+							local onGround = humanoid.FloorMaterial ~= Enum.Material.Air
+							local canCorrect = humanoidState == Enum.HumanoidStateType.Running or humanoidState == Enum.HumanoidStateType.RunningNoPhysics
+								or humanoidState == Enum.HumanoidStateType.Jumping or humanoidState == Enum.HumanoidStateType.Freefall
+							if state.tweennoclip or root:FindFirstChildOfClass("AlignPosition") or not canCorrect then
 								return
 							end
 							local horizontal = Vector3.new(velocity.X, 0, velocity.Z)
@@ -66026,7 +66028,7 @@ more accurate dodging]],
 							local sideways = horizontal - desired * horizontal:Dot(desired)
 							local sidewaysSpeed = sideways.Magnitude
 							if sidewaysSpeed > 0.01 then
-								local reduction = math.min(sidewaysSpeed, 90 * math.clamp(dt, 0, 0.05))
+								local reduction = math.min(sidewaysSpeed, (onGround and 360 or 220) * math.clamp(dt, 0, 0.05))
 								local corrected = horizontal - sideways.Unit * reduction
 								root.AssemblyLinearVelocity = Vector3.new(corrected.X, velocity.Y, corrected.Z)
 							end
