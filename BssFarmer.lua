@@ -66031,14 +66031,34 @@ more accurate dodging]],
                     local rows={}
                     local nickname=create("TextBox",{Size=UDim2.new(1,0,0,30),Text=localPlayer.Name,PlaceholderText="Roblox username",Font=Enum.Font.GothamBold,TextSize=11,TextColor3=Color3.fromRGB(235,241,255),BackgroundColor3=Color3.fromRGB(18,28,49),BorderSizePixel=0,ClearTextOnFocus=false},box)
                     rounded(nickname,8)
+                    local configReloadBusy = false
                     local function reloadWith(data)
+                        if configReloadBusy then return end
                         if type(data) ~= "table" then ui.Notify("Config", "Не удалось прочитать конфиг"); return end
+                        local environment = type(getgenv) == "function" and getgenv() or _G
+                        local source = environment.BssFarmerSource
+                        if type(source) ~= "string" or source == "" then
+                            ui.Notify("Config", "Запусти Atlas новым execute-кодом для автозагрузки конфигов.")
+                            return
+                        end
+                        local compiled, run = pcall(loadstring, source)
+                        if not compiled or type(run) ~= "function" then ui.Notify("Config", "Не удалось подготовить перезапуск Atlas."); return end
                         local ok = pcall(function()
                             writefile("atlas/bss-current.json", HttpService:JSONEncode(data))
                             writefile("atlas-" .. localPlayer.Name .. ".json", "bss-current.json")
                         end)
                         if not ok then ui.Notify("Config", "Не удалось сохранить выбранный конфиг"); return end
-                        ui.Notify("Config", "Конфиг выбран. Запусти Atlas ещё раз, чтобы применить.")
+                        configReloadBusy = true
+                        _G.BssFarmerPendingConfig = data
+                        _G.loading = false
+                        task.spawn(function()
+                            local restarted, err = pcall(run)
+                            if not restarted then
+                                configReloadBusy = false
+                                _G.loading = false
+                                warn("[Config] Reload failed: " .. tostring(err))
+                            end
+                        end)
                     end
                     local render
                     render=function()
