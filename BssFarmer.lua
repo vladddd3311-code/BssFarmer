@@ -62833,7 +62833,7 @@ do
 	map.Text = ""
 	map.AutoButtonColor = false
 	map.ClipsDescendants = true
-	map.Size = UDim2.new(1, -8, 0, 680)
+	map.Size = UDim2.new(1, -8, 0, 800)
 	map.BackgroundColor3 = Color3.fromRGB(16, 31, 40)
 	map.BorderSizePixel = 0
 	map.Parent = mapFolder.Container
@@ -62885,10 +62885,10 @@ do
 		dot.Name = "Place"
 		dot.AnchorPoint = Vector2.new(0.5, 0.5)
 		dot.Position = mapPosition(position)
-		dot.Size = UDim2.fromOffset(24, 24)
+		dot.Size = size == 7 and UDim2.fromOffset(64, 40) or size == 8 and UDim2.fromOffset(38, 30) or UDim2.fromOffset(80, 42)
 		dot.BorderSizePixel = 0
-		dot.BackgroundColor3 = Color3.fromRGB(18, 38, 44)
-		dot.BackgroundTransparency = 1
+		dot.BackgroundColor3 = size == 7 and Color3.fromRGB(74, 165, 103) or size == 8 and Color3.fromRGB(200, 150, 71) or Color3.fromRGB(225, 186, 99)
+		dot.BackgroundTransparency = 0
 		dot.TextColor3 = color
 		dot.Font = Enum.Font.GothamSemibold
 		dot.TextSize = 10
@@ -62906,17 +62906,19 @@ do
 		local icon = Instance.new("ImageLabel")
 		icon.Name = "PlaceIcon"
 		icon.BackgroundTransparency = 1
-		icon.Size = UDim2.fromScale(1, 1)
-		icon.ImageColor3 = color
+		icon.Size = size == 8 and UDim2.fromOffset(14, 14) or UDim2.fromOffset(18, 18)
+		icon.AnchorPoint = Vector2.new(0.5, 0)
+		icon.Position = UDim2.fromScale(0.5, 0.03)
+		icon.ImageColor3 = size == 7 and Color3.fromRGB(19, 74, 39) or Color3.fromRGB(65, 42, 18)
 		icon.Image = size == 7 and "rbxassetid://10723407389" or size == 8 and "rbxassetid://10734950309" or "rbxassetid://10747361919"
 		icon.ZIndex = dot.ZIndex + 1
 		icon.Parent = dot
-		if name == "DiamondMaskShop" then
+		if name == "Diamond Mask Shop" then
 			local viewport = Instance.new("ViewportFrame")
 			viewport.Name = "DiamondMaskPreview"
 			viewport.BackgroundTransparency = 1
-			viewport.Size = UDim2.fromScale(1, 1)
-			viewport.Position = UDim2.fromScale(0, 0)
+			viewport.Size = UDim2.fromOffset(20, 20)
+			viewport.Position = UDim2.new(0.5, -10, 0, 1)
 			viewport.ZIndex = dot.ZIndex + 1
 			viewport.Parent = dot
 			task.spawn(function()
@@ -62949,6 +62951,26 @@ do
 		local corner = Instance.new("UICorner")
 		corner.CornerRadius = UDim.new(0, 5)
 		corner.Parent = dot
+		local border = Instance.new("UIStroke")
+		border.Color = Color3.fromRGB(12, 18, 18)
+		border.Thickness = 1.5
+		border.Parent = dot
+		local label = Instance.new("TextLabel")
+		label.Name = "PlaceName"
+		label.BackgroundTransparency = 1
+		label.Position = UDim2.new(0, 2, 0, size == 8 and 14 or 18)
+		label.Size = UDim2.new(1, -4, 1, size == 8 and -14 or -18)
+		label.Text = name:gsub("(%l)(%u)", "%1 %2")
+		label.TextColor3 = Color3.fromRGB(16, 28, 19)
+		label.Font = Enum.Font.GothamBold
+		label.TextScaled = true
+		label.TextWrapped = true
+		label.ZIndex = dot.ZIndex + 1
+		label.Parent = dot
+		local limit = Instance.new("UITextSizeConstraint")
+		limit.MinTextSize = 5
+		limit.MaxTextSize = 11
+		limit.Parent = label
 		table.insert(places, { name = name, dot = dot, position = position })
 	end
 	if zones then
@@ -62958,7 +62980,7 @@ do
 				patch.Name = "FieldArea"
 				patch.AnchorPoint = Vector2.new(0.5, 0.5)
 				patch.Position = mapPosition(zone.Position)
-				patch.Size = UDim2.fromScale(math.clamp(zone.Size.X / (bounds.maxX - bounds.minX), 0.02, 0.16), math.clamp(zone.Size.Z / (bounds.maxZ - bounds.minZ), 0.02, 0.16))
+				patch.Size = UDim2.fromScale(math.clamp(zone.Size.X / (bounds.maxX - bounds.minX), 0.08, 0.16), math.clamp(zone.Size.Z / (bounds.maxZ - bounds.minZ), 0.05, 0.16))
 				patch.BackgroundColor3 = Color3.fromRGB(52, 122, 96)
 				patch.BackgroundTransparency = 0.4
 				patch.BorderSizePixel = 0
@@ -62967,7 +62989,7 @@ do
 				corner.CornerRadius = UDim.new(0, 5)
 				corner.Parent = patch
 				addPlace(zone.Name, zone.Position, Color3.fromRGB(105, 225, 162), 7)
-				places[#places].dot.Size = UDim2.fromScale(patch.Size.X.Scale * 0.7, patch.Size.Y.Scale * 0.7)
+				places[#places].dot.Size = UDim2.fromScale(patch.Size.X.Scale, patch.Size.Y.Scale)
 				places[#places].dot.PlaceIcon.ScaleType = Enum.ScaleType.Fit
 				local decal = zone:FindFirstChildWhichIsA("Decal", true)
 				if decal and decal.Texture ~= "" then places[#places].dot.PlaceIcon.Image = decal.Texture end
@@ -62976,7 +62998,8 @@ do
 	end
 	for name, position in pairs(locations) do
 		if typeof(position) == "Vector3" and (name:find("Shop") or name == "BlueHQ" or name == "RedHQ" or name == "Mountaintop" or name == "BadgeBearersGuild" or name == "Ace") and math.abs(position.Y) < 3000 then
-			addPlace(name, position, Color3.fromRGB(255, 206, 105), 9)
+			local displayName = name == "LavaShop" and "Demon Mask Shop" or name == "DiamondMaskShop" and "Diamond Mask Shop" or name
+			addPlace(displayName, position, Color3.fromRGB(255, 206, 105), 9)
 		end
 	end
 	local honeycombs = workspace:FindFirstChild("Honeycombs")
@@ -63004,8 +63027,10 @@ do
 		if width < 100 or height < 100 then return end
 		for _, place in ipairs(places) do
 			local p = mapPosition(place.position)
-			local baseX = math.clamp(p.X.Scale * width, 12, width - 12)
-			local baseY = math.clamp(p.Y.Scale * height, 12, height - 12)
+			local halfX = math.min(place.dot.AbsoluteSize.X / 2, width / 2)
+			local halfY = math.min(place.dot.AbsoluteSize.Y / 2, height / 2)
+			local baseX = math.clamp(p.X.Scale * width, halfX, width - halfX)
+			local baseY = math.clamp(p.Y.Scale * height, halfY, height - halfY)
 			place.dot.Position = UDim2.fromOffset(baseX, baseY)
 		end
 	end
