@@ -65284,7 +65284,7 @@ more accurate dodging]],
 								local desired = Vector3.new(direction.X, 0, direction.Z)
 								if desired.Magnitude > 0.01 then
 									local speed = horizontal.Magnitude
-									local corrected = horizontal:Lerp(desired.Unit * speed, cfg.autofarm.enabled and 0.5 or 1)
+									local corrected = horizontal:Lerp(desired.Unit * speed, 0.5)
 									if corrected.Magnitude > 0.01 then
 										corrected = corrected.Unit * speed
 									else
