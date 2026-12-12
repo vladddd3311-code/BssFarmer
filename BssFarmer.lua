@@ -63750,6 +63750,60 @@ do
     local folder = controls.looted.AddFolder("Session loot")
     folder.Root.Parent.Size = UDim2.new(1, -8, 0, 0)
     local summary = folder.AddLabel("Reading inventory...")
+    local icons = {
+        Stinger = "2314214749", ["Soft Wax"] = "8277778300",
+        ["Hard Wax"] = "8277780065", ["Basic Egg"] = "1471848094",
+        ["Silver Egg"] = "1471848677", ["Gifted Silver Egg"] = "1987253833",
+        Bitterberry = "4483236276",
+
+					Treat = "2028574353",
+					["Sunflower Seed"] = "1952682401",
+					Strawberry = "1952740625",
+					Pineapple = "1952796032",
+					Blueberry = "2028453802",
+					Coconut = "3012679515",
+					Gumdrops = "1838129169",
+					["Field Dice"] = "2863468407",
+					["Jelly Beans"] = "3080740120",
+					["Moon Charm"] = "2306224708",
+					["Royal Jelly"] = "1471882621",
+				
+					Ticket = "1674871631",
+					
+					["Gold Egg"] = "1471849394",
+					["Diamond Egg"] = "1471850677",
+					["Mythic Egg"] = "4520739302",
+					["Gifted Gold Egg"] = "1987255318",
+					["Gifted Diamond Egg"] = "1987257040",
+					["Gifted Mythic Egg"] = "6134473023",
+					["Star Egg"] = "2007771339",
+					["Gingerbread Bear"] = "6077173317",
+					["Tropical Drink"] = "3835877932",
+					["Marshmallow Bee"] = "3027672238",
+					["Super Smoothie"] = "5144657109",
+					["Purple Potion"] = "4935580111",
+					["Loaded Dice"] = "8055428094",
+					["Caustic Wax"] = "8277781666",
+					["Swirled Wax"] = "8277783113",
+					Turpentine = "8310376128",
+					Neonberry = "4483267595",
+					["Cloud Vial"] = "3030569073",
+					["Blue Extract"] = "2495936060",
+					["Red Extract"] = "2495935291",
+					["Star Treat"] = "2028603146",
+					["Star Jelly"] = "2319943273",
+					["Magic Bean"] = "2529092020",
+					Enzymes = "2584584968",
+					Glitter = "2542899798",
+					Glue = "2504978518",
+					Oil = "2545746569",
+				
+    }
+    local function normalize(name)
+        return (tostring(name):gsub("[^%w]", ""):lower())
+    end
+    local catalog = {}
+    for name, id in pairs(icons) do catalog[normalize(name)] = {DisplayName=name, Icon=id} end
     local grid = Instance.new("Frame")
     grid.BackgroundTransparency = 1
     grid.Size = UDim2.new(1, -8, 0, 1)
@@ -63757,14 +63811,16 @@ do
     local layout = Instance.new("UIGridLayout")
     layout.CellSize = UDim2.new(1/3, -5, 0, 58)
     layout.CellPadding = UDim2.fromOffset(6, 6)
-    layout.SortOrder = Enum.SortOrder.Name
+    layout.SortOrder = Enum.SortOrder.LayoutOrder
     layout.Parent = grid
     local records, definitions, ready = {}, {}, false
     local function card(key)
         local def = definitions[key] or {}
-        local name = tostring(def.DisplayName or def.Name or key)
+        local fallback = catalog[normalize(def.DisplayName or key)] or catalog[normalize(key)] or {}
+        local name = tostring(def.DisplayName or fallback.DisplayName or def.Name or key)
         local frame = Instance.new("Frame")
         frame.Name = name
+        frame.ZIndex = summary.ZIndex
         frame.BackgroundColor3 = Color3.fromRGB(26, 37, 52)
         frame.BorderSizePixel = 0
         frame.Parent = grid
@@ -63774,11 +63830,15 @@ do
         icon.Size = UDim2.fromOffset(38, 38)
         icon.Position = UDim2.fromOffset(5, 10)
         icon.ScaleType = Enum.ScaleType.Fit
-        local image = def.Icon or def.Image or def.IconId or def.ImageId or def.Texture
+        icon.ZIndex = summary.ZIndex + 1
+        local image = def.Icon or def.Image or def.IconId or def.ImageId or def.Texture or fallback.Icon
         if typeof(image) == "Instance" then image = image:IsA("Decal") and image.Texture or (image:IsA("ImageLabel") and image.Image or "") end
         local url = tostring(image or "")
+        if not url:match("%d+") then url = fallback.Icon or "" end
         icon.Image = url:match("^%d+$") and "rbxassetid://" .. url or url
         local title = summary:Clone()
+        title.Visible = true
+        title.ZIndex = summary.ZIndex + 1
         title.Position = UDim2.fromOffset(47, 4)
         title.Size = UDim2.new(1, -52, 0, 29)
         title.Text = name
@@ -63800,14 +63860,30 @@ do
         if type(eggs) ~= "table" or not next(eggs) then return end
         local totals = gameApi:Cache("Totals")
         local received = totals and totals.EggsReceived or {}
-        local keys = {}
-        for k in pairs(eggs) do keys[k] = true end
-        for k in pairs(received) do keys[k] = true end
+        local keys, stockByKey, receivedByKey = {}, {}, {}
+        local function canonical(k)
+            local def = definitions[k]
+            local item = catalog[normalize(def and def.DisplayName or k)] or catalog[normalize(k)]
+            if not item then return k end
+            local key = item.DisplayName:gsub(" ", "")
+            if def then definitions[key] = def end
+            return key
+        end
+        for k,v in pairs(eggs) do local key = canonical(k); keys[key] = true; stockByKey[key] = v end
+        for k,v in pairs(received) do local key = canonical(k); keys[key] = true; receivedByKey[key] = v end
         for k in pairs(records) do keys[k] = true end
+        local known = {}
+        for k in pairs(keys) do
+            local def = definitions[k]
+            known[normalize(def and def.DisplayName or k)] = true
+        end
+        for id, def in pairs(catalog) do
+            if not known[id] then keys[def.DisplayName:gsub(" ", "")] = true end
+        end
         local count, kinds = 0, 0
         for key in pairs(keys) do
-            local stock = tonumber(eggs[key]) or 0
-            local lifetime = tonumber(received[key]) or 0
+            local stock = tonumber(stockByKey[key]) or 0
+            local lifetime = tonumber(receivedByKey[key]) or 0
             local r = records[key]
             if not r then
                 r = {last = ready and 0 or stock, base = ready and 0 or lifetime, gains = 0, amount = 0}
@@ -63816,15 +63892,17 @@ do
             r.gains += math.max(0, stock - r.last)
             r.last = stock
             r.amount = math.max(r.amount, r.gains, lifetime - r.base)
-            if r.amount > 0 then
+            if r.amount > 0 or catalog[normalize(key)] or (definitions[key] and catalog[normalize(definitions[key].DisplayName)]) then
                 kinds += 1
                 count += r.amount
                 if not r.label then r.label = card(key) end
                 r.label.Text = "+" .. tostring(r.amount)
+                r.label.Parent.LayoutOrder = r.amount > 0 and 0 or 1
             end
         end
         ready = true
-        summary.Text = kinds == 0 and "Waiting for loot..." or (tostring(count) .. " items   /   " .. tostring(kinds) .. " types")
+        summary.Visible = false
+        summary.Size = UDim2.fromOffset(0, 0)
         local height = math.max(1, math.ceil(kinds / 3) * 64)
         if grid.Size.Y.Offset ~= height then
             grid.Size = UDim2.new(1, -8, 0, height)
@@ -63835,10 +63913,14 @@ do
     folder.Refresh()
     threads:Add("SessionLoot", function()
         local ok, defs = pcall(function() return secureCall(gameApi.EggTypes) end)
-        if ok and type(defs) == "table" then definitions = defs end
+        if ok and type(defs) == "table" then
+            for key, def in pairs(defs) do
+                if type(def) == "table" then definitions[key] = def end
+            end
+        end
         repeat
             local success = pcall(updateLoot)
-            if not success then summary.Text = "Inventory unavailable - retrying..." end
+            if not success then summary.Visible = true; summary.Size = UDim2.new(1,0,0,17); summary.Text = "Inventory unavailable - retrying..." end
         until not task.wait(1) or not tracked
     end)
 end
