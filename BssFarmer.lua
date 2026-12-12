@@ -65265,7 +65265,7 @@ more accurate dodging]],
 							local character = localPlayer.Character
 							local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 							local root = character and character:FindFirstChild("HumanoidRootPart")
-							if not humanoid or not root or humanoid.Health <= 0 or humanoid.Sit
+							if cfg.autofarm.enabled or not humanoid or not root or humanoid.Health <= 0 or humanoid.Sit
 								or humanoid.FloorMaterial == Enum.Material.Air or state.tweennoclip
 								or root:FindFirstChildOfClass("AlignPosition") then
 								return
