@@ -5038,14 +5038,22 @@ do
 
 	currentField = nil
 	do
-		local theme={gui={0.12,0.19,0.31},text={0.88,0.93,1},png="",opacity=0.4}
+		local theme={gui={0.12,0.19,0.31},text={0.88,0.93,1},png="",opacity=0.4,font="Default"}
 		pcall(function() local data=HttpService:JSONDecode(readfile("BssFarmer_theme.json")); for k,v in pairs(data) do theme[k]=v end end)
 		local window=ScreenGui:FindFirstChild("Window")
 		local protected=setmetatable({},{__mode="k"})
 		local base=setmetatable({},{__mode="k"})
+		local originalFonts=setmetatable({},{__mode="k"})
+		local fontNames={"Default", "Gotham", "SourceSans", "Arial", "Roboto", "Nunito", "FredokaOne", "Ubuntu", "Cartoon", "Code"}
+		if not table.find(fontNames, theme.font) then theme.font="Default" end
 		local function persist() pcall(function() writefile("BssFarmer_theme.json",HttpService:JSONEncode(theme)) end) end
 		local function color(a) return Color3.new(a[1],a[2],a[3]) end
 		local function paint(obj)
+			if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
+				originalFonts[obj]=originalFonts[obj] or obj.Font
+				local ok,font=pcall(function() return theme.font == "Default" and originalFonts[obj] or Enum.Font[theme.font] end)
+				if ok and font then pcall(function() obj.Font=font end) end
+			end
 			if protected[obj] then return end
 			if obj.Name == "WorldMap" or obj:FindFirstAncestor("WorldMap") then return end
 			-- Switch colors indicate state and must not be overwritten by the theme.
@@ -5064,6 +5072,11 @@ do
 			for k,v in pairs(props) do obj[k]=v end
 			obj.Parent=parent; return obj
 		end
+		local typography=controls.theme.AddFolder("Font")
+		typography.AddDropdown("Font", fontNames, nil, function(value)
+			if table.find(fontNames, value) then theme.font=value; apply(); persist() end
+		end, theme, "font")
+		typography.Toggle(true)
 		local image=create("ImageLabel",{Name="CustomThemeBackground",BackgroundTransparency=1,Position=window.Position,Size=window.Size,ZIndex=0,ScaleType=Enum.ScaleType.Crop,ImageTransparency=1},ScreenGui)
 		create("UICorner",{CornerRadius=UDim.new(0,18)},image)
 		local originalWindowTransparency=window.BackgroundTransparency
@@ -62985,11 +62998,12 @@ do
 				patch.BackgroundTransparency = 0.4
 				patch.BorderSizePixel = 0
 				patch.Parent = map
+				patch.Visible = false
 				local corner = Instance.new("UICorner")
 				corner.CornerRadius = UDim.new(0, 5)
 				corner.Parent = patch
 				addPlace(zone.Name, zone.Position, Color3.fromRGB(105, 225, 162), 7)
-				places[#places].dot.Size = UDim2.fromScale(patch.Size.X.Scale, patch.Size.Y.Scale)
+				places[#places].dot.Size = UDim2.fromOffset(76, 52)
 				places[#places].dot.PlaceIcon.ScaleType = Enum.ScaleType.Fit
 				local decal = zone:FindFirstChildWhichIsA("Decal", true)
 				if decal and decal.Texture ~= "" then places[#places].dot.PlaceIcon.Image = decal.Texture end
@@ -63025,13 +63039,22 @@ do
 	local function layoutPlaces()
 		local width, height = map.AbsoluteSize.X, map.AbsoluteSize.Y
 		if width < 100 or height < 100 then return end
-		for _, place in ipairs(places) do
-			local p = mapPosition(place.position)
-			local halfX = math.min(place.dot.AbsoluteSize.X / 2, width / 2)
-			local halfY = math.min(place.dot.AbsoluteSize.Y / 2, height / 2)
-			local baseX = math.clamp(p.X.Scale * width, halfX, width - halfX)
-			local baseY = math.clamp(p.Y.Scale * height, halfY, height - halfY)
-			place.dot.Position = UDim2.fromOffset(baseX, baseY)
+		table.sort(places, function(a, b)
+			if a.position.Z ~= b.position.Z then return a.position.Z < b.position.Z end
+			return a.name < b.name
+		end)
+		local columns = math.max(2, math.floor((width - 20) / 90))
+		local cellWidth = (width - 20) / columns
+		local rows = math.ceil(#places / columns)
+		local neededHeight = math.max(400, 48 + rows * 68)
+		if map.Size.Y.Offset ~= neededHeight then
+			map.Size = UDim2.new(1, -8, 0, neededHeight)
+			mapFolder.Refresh()
+		end
+		for index, place in ipairs(places) do
+			local col, row = (index - 1) % columns, math.floor((index - 1) / columns)
+			place.dot.Size = UDim2.fromOffset(math.min(80, cellWidth - 8), 52)
+			place.dot.Position = UDim2.fromOffset(10 + (col + 0.5) * cellWidth, 48 + row * 68 + 26)
 		end
 	end
 	map.InputChanged:Connect(function(input)
@@ -63071,24 +63094,16 @@ do
 	map.InputBegan:Connect(function(input)
 		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
 		if map.AbsoluteSize.X <= 0 or map.AbsoluteSize.Y <= 0 then return end
-		local x = math.clamp((input.Position.X - map.AbsolutePosition.X) / map.AbsoluteSize.X, 0, 1)
-		local z = math.clamp((input.Position.Y - map.AbsolutePosition.Y) / map.AbsoluteSize.Y, 0, 1)
-		local worldX = bounds.minX + x * (bounds.maxX - bounds.minX)
-		local worldZ = bounds.minZ + z * (bounds.maxZ - bounds.minZ)
-		local params = RaycastParams.new()
-		params.FilterType = Enum.RaycastFilterType.Exclude
-		local exclude = { localPlayer.Character }
-		for _, name in ipairs({ "Bees", "Collectibles", "Particles", "Flowers" }) do
-			local item = workspace:FindFirstChild(name)
-			if item then table.insert(exclude, item) end
+		local picked
+		for _, place in ipairs(places) do
+			local pos, size = place.dot.AbsolutePosition, place.dot.AbsoluteSize
+			if input.Position.X >= pos.X and input.Position.X <= pos.X + size.X and input.Position.Y >= pos.Y and input.Position.Y <= pos.Y + size.Y then picked = place; break end
 		end
-		params.FilterDescendantsInstances = exclude
-		local hit = workspace:Raycast(Vector3.new(worldX, 1800, worldZ), Vector3.new(0, -3000, 0), params)
-		if not hit then ui.Notify("Minimap", "No ground found at this point."); return end
-		selected = hit.Position + Vector3.new(0, 5, 0)
-		targetMarker.Position = UDim2.fromScale(x, z)
+		if not picked then ui.Notify("Minimap", "Select a field, shop, hive or planter."); return end
+		selected = picked.position + Vector3.new(0, 5, 0)
+		targetMarker.Position = picked.dot.Position + UDim2.fromOffset(0, -22)
 		targetMarker.Visible = true
-		hint.Text = string.format("Target: %d, %d, %d | Red: target, blue: player", selected.X, selected.Y, selected.Z)
+		hint.Text = "Target: " .. picked.name
 	end)
 	mapFolder.AddButton("Fly to point", function()
 		if not selected then ui.Notify("Minimap", "Select a point on the map first."); return end
@@ -63159,7 +63174,14 @@ do
 		local character = localPlayer.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart")
 		playerMarker.Visible = root ~= nil
-		if root then playerMarker.Position = mapPosition(root.Position) end
+		if root then
+			local closest, distance
+			for _, place in ipairs(places) do
+				local delta = Vector3.new(place.position.X - root.Position.X, 0, place.position.Z - root.Position.Z).Magnitude
+				if not distance or delta < distance then closest, distance = place, delta end
+			end
+			if closest then playerMarker.Position = closest.dot.Position + UDim2.fromOffset(0, 25) else playerMarker.Visible = false end
+		end
 	end))
 	mapFolder.Toggle(true, true)
 	mapFolder.Refresh()
