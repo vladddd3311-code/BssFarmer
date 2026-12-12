@@ -62885,7 +62885,7 @@ do
 		dot.Name = "Place"
 		dot.AnchorPoint = Vector2.new(0.5, 0.5)
 		dot.Position = mapPosition(position)
-		dot.Size = UDim2.fromOffset(120, 18)
+		dot.Size = UDim2.fromOffset(24, 24)
 		dot.BorderSizePixel = 0
 		dot.BackgroundColor3 = Color3.fromRGB(18, 38, 44)
 		dot.BackgroundTransparency = 1
@@ -62895,20 +62895,28 @@ do
 		dot.TextScaled = true
 		dot.TextWrapped = false
 		dot.TextTruncate = Enum.TextTruncate.None
-		dot.Text = name:gsub("(%l)(%u)", "%1 %2")
+		dot.Text = ""
+		dot.ClipsDescendants = true
 		dot.ZIndex = 3
 		dot.Parent = map
 		local textLimit = Instance.new("UITextSizeConstraint")
 		textLimit.MinTextSize = 7
 		textLimit.MaxTextSize = 11
 		textLimit.Parent = dot
+		local icon = Instance.new("ImageLabel")
+		icon.Name = "PlaceIcon"
+		icon.BackgroundTransparency = 1
+		icon.Size = UDim2.fromScale(1, 1)
+		icon.ImageColor3 = color
+		icon.Image = size == 7 and "rbxassetid://10723407389" or size == 8 and "rbxassetid://10734950309" or "rbxassetid://10747361919"
+		icon.ZIndex = dot.ZIndex + 1
+		icon.Parent = dot
 		if name == "DiamondMaskShop" then
-			dot.Text = "Shop"
 			local viewport = Instance.new("ViewportFrame")
 			viewport.Name = "DiamondMaskPreview"
 			viewport.BackgroundTransparency = 1
-			viewport.Size = UDim2.fromOffset(24, 24)
-			viewport.Position = UDim2.new(0.5, -40, 0.5, -12)
+			viewport.Size = UDim2.fromScale(1, 1)
+			viewport.Position = UDim2.fromScale(0, 0)
 			viewport.ZIndex = dot.ZIndex + 1
 			viewport.Parent = dot
 			task.spawn(function()
@@ -62920,7 +62928,7 @@ do
 						end
 						if source then break end
 					end
-					if not source then dot.Text = "Diamond Mask Shop"; return end
+					if not source then return end
 					local copy = source:Clone()
 					for _, child in ipairs(copy:GetDescendants()) do if child:IsA("LuaSourceContainer") then child:Destroy() end end
 					local model = Instance.new("WorldModel")
@@ -62934,8 +62942,8 @@ do
 					camera.CFrame = CFrame.lookAt(frame.Position + Vector3.new(distance, distance * 0.3, distance), frame.Position)
 					camera.Parent = viewport
 					viewport.CurrentCamera = camera
+					icon.Visible = false
 				end)
-				if not previewOk and dot.Parent then dot.Text = "Diamond Mask Shop" end
 			end)
 		end
 		local corner = Instance.new("UICorner")
@@ -62959,6 +62967,10 @@ do
 				corner.CornerRadius = UDim.new(0, 5)
 				corner.Parent = patch
 				addPlace(zone.Name, zone.Position, Color3.fromRGB(105, 225, 162), 7)
+				places[#places].dot.Size = UDim2.fromScale(patch.Size.X.Scale * 0.7, patch.Size.Y.Scale * 0.7)
+				places[#places].dot.PlaceIcon.ScaleType = Enum.ScaleType.Fit
+				local decal = zone:FindFirstChildWhichIsA("Decal", true)
+				if decal and decal.Texture ~= "" then places[#places].dot.PlaceIcon.Image = decal.Texture end
 			end
 		end
 	end
@@ -62990,24 +63002,23 @@ do
 	local function layoutPlaces()
 		local width, height = map.AbsoluteSize.X, map.AbsoluteSize.Y
 		if width < 100 or height < 100 then return end
-		local occupied = {}
 		for _, place in ipairs(places) do
 			local p = mapPosition(place.position)
-			local baseX = math.clamp(p.X.Scale * width, 60, width - 60)
-			local baseY = math.clamp(p.Y.Scale * height, 36, height - 10)
-			local bestX, bestY = baseX, baseY
-			for _, offset in ipairs({0, 20, -20, 40, -40, 60, -60, 80, -80, 100, -100}) do
-				local y = math.clamp(baseY + offset, 36, height - 10)
-				local free = true
-				for _, rect in ipairs(occupied) do
-					if math.abs(baseX - rect.X) < 122 and math.abs(y - rect.Y) < 19 then free = false; break end
-				end
-				if free then bestY = y; break end
-			end
-			place.dot.Position = UDim2.fromOffset(bestX, bestY)
-			table.insert(occupied, Vector2.new(bestX, bestY))
+			local baseX = math.clamp(p.X.Scale * width, 12, width - 12)
+			local baseY = math.clamp(p.Y.Scale * height, 12, height - 12)
+			place.dot.Position = UDim2.fromOffset(baseX, baseY)
 		end
 	end
+	map.InputChanged:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+		local nearest, best = nil, 18
+		for _, place in ipairs(places) do
+			local center = place.dot.AbsolutePosition + place.dot.AbsoluteSize / 2
+			local distance = (Vector2.new(input.Position.X, input.Position.Y) - center).Magnitude
+			if distance < best then nearest, best = place.name, distance end
+		end
+		caption.Text = nearest and nearest:gsub("(%l)(%u)", "%1 %2") or "BEE SWARM  /  WORLD MAP"
+	end)
 	map:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutPlaces)
 	task.defer(layoutPlaces)
 	task.defer(function() if map.Parent then map.BackgroundColor3 = Color3.fromRGB(16, 31, 40); map.BackgroundTransparency = 0 end end)
@@ -63104,6 +63115,7 @@ do
 		for _, entry in ipairs(marks) do
 			addPlace(entry.name, entry.position, Color3.fromRGB(255, 150, 214), 9)
 			places[#places].planter = true
+			places[#places].dot.PlaceIcon.Image = "rbxassetid://10747362748"
 		end
 		layoutPlaces()
 	end
