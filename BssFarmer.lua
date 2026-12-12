@@ -7803,24 +7803,21 @@ do
 		end
 	end
 
-	-- True if a tracked token with this icon id sits within radius of point (used by Festive Gift conversion)
-	function tokenSys.hasNear(iconId, point, radius)
-		local wanted = "rbxassetid://" .. iconId
-
-		for _, fieldTable in pairs(tokenSys.field) do
-			for _, kind in ipairs({ "token", "priotoken", "priotokenloot", "bufftoken", "treattoken" }) do
-				for _, entry in pairs(fieldTable[kind]) do
-					if entry.Icon == wanted and (point - entry.Position).magnitude < radius then
-						return true
-					end
-				end
-			end
-		end
-
-		return false
-	end
-
-	-- Tracks how many Scorching Star tokens are stacked (PlayerAbilityEvent), used by "Minimum Scorching Tokens To Line Up"
+	function tokenSys.nearestFestive(point)
+        local best, distance = nil, 25
+        for _, bucket in pairs(tokenSys.field) do
+            for _, kind in ipairs({"token", "priotoken", "priotokenloot", "bufftoken", "treattoken"}) do
+                for _, entry in pairs(bucket[kind] or {}) do
+                    if entry.End > os.clock() and tostring(entry.Icon):match("%d+") == "2652424740" then
+                        local d = (point - entry.Position).Magnitude
+                        if d <= distance then best, distance = entry, d end
+                    end
+                end
+            end
+        end
+        return best
+    end
+-- Tracks how many Scorching Star tokens are stacked (PlayerAbilityEvent), used by "Minimum Scorching Tokens To Line Up"
 	function tokenSys.watchAbilities(enable)
 		if not enable or tokenSys.abilityHooked then
 			return
@@ -55196,25 +55193,12 @@ do
 					if activateResult == "To Make Honey, Collect Pollen From Flower Fields" then
 						v124 = true
 					elseif activateResult == "Stop Making Honey" then
-						if cfg.convert.festivegift then
-							for k in pairs(tracked.tokens) do
-								if not ((k.Name ~= true or k.Icon ~= "rbxassetid://2652424740") and (k.Name == true or k.FrontDecal.Texture ~= "rbxassetid://2652424740") or not ((localPlayer.SpawnPos.Value.Position - k.Position).magnitude < 25)) then
-									farmFor({
-										ignoreflower = true,
-										ignorefield = true,
-										ignoreprio = true,
-										origin = localPlayer.SpawnPos.Value.Position,
-										range = 25,
-										loot2 = true,
-										loot = true,
-									}, 12)
-
-									break
-								end
-							end
-						end
-					else
-						secureCall(gameApi.Hives, localPlayer, state.hive.Platform.Value)
+						if cfg.convert.festivegift and not state.fasttween then
+                            local blessing = tokenSys.nearestFestive(localPlayer.SpawnPos.Value.Position)
+                            if blessing then tokenSys.collect(blessing, {loot = true, ignorefield = true}) end
+                        end
+                    else
+                        secureCall(gameApi.Hives, localPlayer, state.hive.Platform.Value)
 						local now = os.clock()
 
 						while not (input:pressActivateButton() == "Stop Making Honey" or not (os.clock() - now < 2)) do
@@ -63405,41 +63389,31 @@ do
 		icon.Image = originalImage or (size == 7 and "rbxassetid://10723407389" or size == 8 and "rbxassetid://10734950309" or "rbxassetid://10747361919")
 		icon.ZIndex = dot.ZIndex + 1
 		icon.Parent = dot
-		if size == 9 and not originalImage and name ~= "Diamond Mask Shop" and name ~= "Demon Mask Shop" then
-			icon.Visible = false
-			local basket = Instance.new("Frame")
-			basket.Name = "ShopBasket"
-			basket.AnchorPoint = Vector2.new(0.5, 0)
-			basket.Position = UDim2.fromScale(0.5, 0.04)
-			basket.Size = UDim2.fromOffset(18, 17)
-			basket.BackgroundTransparency = 1
-			basket.ZIndex = dot.ZIndex + 1
-			basket.Parent = dot
-			local handle = Instance.new("Frame")
-			handle.Position = UDim2.fromOffset(5, 0)
-			handle.Size = UDim2.fromOffset(8, 8)
-			handle.BackgroundTransparency = 1
-			handle.ZIndex = basket.ZIndex
-			handle.Parent = basket
-			local handleStroke = Instance.new("UIStroke")
-			handleStroke.Color = Color3.fromRGB(79, 51, 24)
-			handleStroke.Thickness = 2
-			handleStroke.Parent = handle
-			local handleCorner = Instance.new("UICorner")
-			handleCorner.CornerRadius = UDim.new(0, 4)
-			handleCorner.Parent = handle
-			local body = Instance.new("Frame")
-			body.Position = UDim2.fromOffset(2, 6)
-			body.Size = UDim2.fromOffset(14, 10)
-			body.BackgroundColor3 = Color3.fromRGB(110, 67, 26)
-			body.BorderSizePixel = 0
-			body.ZIndex = basket.ZIndex + 1
-			body.Parent = basket
-			local bodyCorner = Instance.new("UICorner")
-			bodyCorner.CornerRadius = UDim.new(0, 3)
-			bodyCorner.Parent = body
-		end
-		if name == "Diamond Mask Shop" or name == "Demon Mask Shop" then
+		if size == 9 and not originalImage then
+            local art = {
+                Ace = "🏆", BadgeBearersGuild = "🏅", BasicEggShop = "🥚",
+                BasicShop = "🏪", ProShop = "🛒", BlueHQ = "💧", RedHQ = "🔥",
+                Mountaintop = "🏔️", CoconutShop = "🥥", DapperPlanterShop = "🪴",
+                EventShop = "🎁", ["Petal Shop"] = "🌸",
+                ["Diamond Mask Shop"] = "💎", ["Demon Mask Shop"] = "👹",
+            }
+            local mark = Instance.new("TextLabel", dot)
+            mark.Name = "ShopSymbol"
+            mark.BackgroundTransparency = 1
+            mark.Size = UDim2.new(1, 0, 0, 22)
+            mark.TextSize = 18
+            mark.TextColor3 = Color3.new(1, 1, 1)
+            mark.Text = art[name] or "🏪"
+            mark.ZIndex = dot.ZIndex + 2
+            icon.Visible = false
+            if name == "Diamond Mask Shop" or name == "Demon Mask Shop" then
+                icon.Visible = true
+                icon.Size = UDim2.fromOffset(22, 22)
+                icon.Position = UDim2.fromScale(0.5, 0)
+                icon:GetPropertyChangedSignal("IsLoaded"):Connect(function() mark.Visible = not icon.IsLoaded end)
+            end
+        end
+if name == "Diamond Mask Shop" or name == "Demon Mask Shop" then
 			local assetId = name == "Diamond Mask Shop" and "95876878840382" or "136828513853129"
 			icon.Image = "rbxthumb://type=Asset&id=" .. assetId .. "&w=150&h=150"
 			icon.ImageColor3 = Color3.new(1, 1, 1)
@@ -63457,7 +63431,11 @@ do
 		label.BackgroundTransparency = 1
 		label.Position = UDim2.new(0, 2, 0, size == 8 and 14 or 18)
 		label.Size = UDim2.new(1, -4, 1, size == 8 and -14 or -18)
-		label.Text = name:gsub("(%l)(%u)", "%1 %2")
+		if size == 9 and not originalImage then
+            label.Position = UDim2.fromOffset(2, 22)
+            label.Size = UDim2.new(1, -4, 1, -22)
+        end
+        label.Text = name:gsub("(%l)(%u)", "%1 %2")
 		label.TextColor3 = Color3.fromRGB(16, 28, 19)
 		label.Font = Enum.Font.GothamBold
 		label.TextScaled = true
