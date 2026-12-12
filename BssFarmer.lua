@@ -8014,16 +8014,32 @@ do
 		local stuckTime = 0
 		local radiusSq = 16
 
-		while true do
+		local function finishRun()
+            if not cfg.vars.antiglide or not cfg.autofarm.enabled or not state then return end
+            state.antiGlideTarget = nil
+            state.antiGlideTargetUntil = nil
+            if state.fasttween or state.tweennoclip or not root.Parent or root:FindFirstChildOfClass("AlignPosition") then return end
+            if humanoid.Health <= 0 or humanoid.Sit then return end
+            humanoid:Move(Vector3.zero, false)
+            if humanoid.FloorMaterial ~= Enum.Material.Air and humanoid:GetState() == Enum.HumanoidStateType.Running then
+                root.AssemblyLinearVelocity = Vector3.new(0, root.AssemblyLinearVelocity.Y, 0)
+            end
+        end
+
+        while true do
 			if not tracked or not state or humanoid.Health <= 0 then
 				return
 			end
 
 			if entry.Icon ~= LINK_ICON then
                 local link = tokenSys.urgentLink(opts)
-                if link then return tokenSys.collect(link, opts) end
+                if link then
+                    state.antiGlideTarget, state.antiGlideTargetUntil = nil, nil
+                    return tokenSys.collect(link, opts)
+                end
             end
-            if not tokenSys.map[entry.ID] or os.clock() - startClock > 8 then
+            if not tokenSys.map[entry.ID] or os.clock() >= entry.End or os.clock() - startClock > 8 then
+                finishRun()
 				return true
 			end
 
@@ -8045,6 +8061,7 @@ do
 				stuckTime += delta
 
 				if stuckTime > 0.1 then
+                    finishRun()
 					return true
 				end
 			else
@@ -8053,11 +8070,7 @@ do
 			end
 		end
 
-		if cfg.vars.antiglide then
-			state.antiGlideTarget = nil
-			state.antiGlideTargetUntil = nil
-			humanoid:Move(Vector3.zero, false)
-		end
+		finishRun()
 		tokenSys.remove(entry.ID)
 
 		return true
@@ -66509,6 +66522,7 @@ more accurate dodging]],
 				Movement.AddSwitch("Anti Glide", function(enabled)
 					if not enabled then
 						connections:Cancel("antiglide")
+                        state.antiGlideTarget, state.antiGlideTargetUntil = nil, nil
 					elseif not connections:Get("antiglide") then
 						local lastAntiGlideDiagnostic = 0
 						local function antiGlideDiagnostic(reason, details)
@@ -66545,14 +66559,15 @@ more accurate dodging]],
 							local onGround = humanoid.FloorMaterial ~= Enum.Material.Air
 							local canCorrect = humanoidState == Enum.HumanoidStateType.Running or humanoidState == Enum.HumanoidStateType.RunningNoPhysics
 								or humanoidState == Enum.HumanoidStateType.Jumping or humanoidState == Enum.HumanoidStateType.Freefall
-							if state.tweennoclip or root:FindFirstChildOfClass("AlignPosition") or not canCorrect then
+							if state.fasttween or state.tweennoclip or root:FindFirstChildOfClass("AlignPosition") or not canCorrect then
 								antiGlideDiagnostic("skipped", string.format("state=%s tween=%s align=%s farm=%s", tostring(humanoidState), tostring(state.tweennoclip ~= nil), tostring(root:FindFirstChildOfClass("AlignPosition") ~= nil), tostring(cfg.autofarm.enabled)))
 								return
 							end
 							local horizontal = Vector3.new(velocity.X, 0, velocity.Z)
 							local desired = Vector3.new(direction.X, 0, direction.Z)
 							if desired.Magnitude <= 0.01 then
-								antiGlideDiagnostic("no direction", string.format("state=%s farm=%s target=%s speed=%.1f", tostring(humanoidState), tostring(cfg.autofarm.enabled), tostring(autoTarget ~= nil), horizontal.Magnitude))
+								if autoTarget and onGround then root.AssemblyLinearVelocity = Vector3.new(0, velocity.Y, 0) end
+                                antiGlideDiagnostic("no direction", string.format("state=%s farm=%s target=%s speed=%.1f", tostring(humanoidState), tostring(cfg.autofarm.enabled), tostring(autoTarget ~= nil), horizontal.Magnitude))
 								return
 							end
 							local targetDistance = desired.Magnitude
@@ -66583,22 +66598,12 @@ more accurate dodging]],
 							local sideways = horizontal - desired * horizontal:Dot(desired)
 							local sidewaysSpeed = sideways.Magnitude
 							antiGlideDiagnostic("ground", string.format("farm=%s target=%s distance=%.1f speed=%.1f sideways=%.1f", tostring(cfg.autofarm.enabled), tostring(autoTarget ~= nil), targetDistance, horizontal.Magnitude, sidewaysSpeed))
-							if sidewaysSpeed > 0.01 then
-								local reduction = math.min(sidewaysSpeed, 360 * math.clamp(dt, 0, 0.05))
-								local corrected = horizontal - sideways.Unit * reduction
-								root.AssemblyLinearVelocity = Vector3.new(corrected.X, velocity.Y, corrected.Z)
-								horizontal = corrected
-							end
-							if autoTarget and targetDistance < 10 then
-								local maxSpeed = math.max(20, (targetDistance - 3) * 10)
-								local speed = horizontal.Magnitude
-								if speed > maxSpeed then
-									local reduced = math.max(maxSpeed, speed - 400 * math.clamp(dt, 0, 0.05))
-									local corrected = horizontal.Unit * reduced
-									root.AssemblyLinearVelocity = Vector3.new(corrected.X, velocity.Y, corrected.Z)
-								end
-							end
-						end))
+							local forward = math.max(0, horizontal:Dot(desired))
+                            if sidewaysSpeed > 0.01 or horizontal:Dot(desired) < 0 then
+                                local corrected = desired * forward
+                                root.AssemblyLinearVelocity = Vector3.new(corrected.X, velocity.Y, corrected.Z)
+                            end
+                        end))
 					end
 				end, "vars", "antiglide")
 
