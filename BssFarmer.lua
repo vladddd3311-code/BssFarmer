@@ -66027,11 +66027,18 @@ more accurate dodging]],
 					if not enabled then
 						connections:Cancel("antiglide")
 					elseif not connections:Get("antiglide") then
+						local lastAntiGlideDiagnostic = 0
+						local function antiGlideDiagnostic(reason, details)
+							if not state.antiGlideDebug or os.clock() - lastAntiGlideDiagnostic < 3 then return end
+							lastAntiGlideDiagnostic = os.clock()
+							logger.log("[Anti Glide]", reason, details or "")
+						end
 						connections:Add("antiglide", RunService.Heartbeat:Connect(function(dt)
 							local character = localPlayer.Character
 							local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 							local root = character and character:FindFirstChild("HumanoidRootPart")
 							if not humanoid or not root or humanoid.Health <= 0 or humanoid.Sit then
+								antiGlideDiagnostic("no active character or seated")
 								return
 							end
 							local velocity = root.AssemblyLinearVelocity
@@ -66056,14 +66063,19 @@ more accurate dodging]],
 							local canCorrect = humanoidState == Enum.HumanoidStateType.Running or humanoidState == Enum.HumanoidStateType.RunningNoPhysics
 								or humanoidState == Enum.HumanoidStateType.Jumping or humanoidState == Enum.HumanoidStateType.Freefall
 							if state.tweennoclip or root:FindFirstChildOfClass("AlignPosition") or not canCorrect then
+								antiGlideDiagnostic("skipped", string.format("state=%s tween=%s align=%s farm=%s", tostring(humanoidState), tostring(state.tweennoclip ~= nil), tostring(root:FindFirstChildOfClass("AlignPosition") ~= nil), tostring(cfg.autofarm.enabled)))
 								return
 							end
 							local horizontal = Vector3.new(velocity.X, 0, velocity.Z)
 							local desired = Vector3.new(direction.X, 0, direction.Z)
-							if desired.Magnitude <= 0.01 then return end
+							if desired.Magnitude <= 0.01 then
+								antiGlideDiagnostic("no direction", string.format("state=%s farm=%s target=%s speed=%.1f", tostring(humanoidState), tostring(cfg.autofarm.enabled), tostring(autoTarget ~= nil), horizontal.Magnitude))
+								return
+							end
 							local targetDistance = desired.Magnitude
 							desired = desired.Unit
 							if not onGround then
+								antiGlideDiagnostic("air", string.format("farm=%s target=%s speed=%.1f vertical=%.1f", tostring(cfg.autofarm.enabled), tostring(autoTarget ~= nil), horizontal.Magnitude, velocity.Y))
 								local targetSpeed = math.max(humanoid.WalkSpeed, horizontal:Dot(desired))
 								local delta = desired * targetSpeed - horizontal
 								local change = math.min(delta.Magnitude, 300 * math.clamp(dt, 0, 0.05))
@@ -66075,6 +66087,7 @@ more accurate dodging]],
 							end
 							local sideways = horizontal - desired * horizontal:Dot(desired)
 							local sidewaysSpeed = sideways.Magnitude
+							antiGlideDiagnostic("ground", string.format("farm=%s target=%s distance=%.1f speed=%.1f sideways=%.1f", tostring(cfg.autofarm.enabled), tostring(autoTarget ~= nil), targetDistance, horizontal.Magnitude, sidewaysSpeed))
 							if sidewaysSpeed > 0.01 then
 								local reduction = math.min(sidewaysSpeed, 360 * math.clamp(dt, 0, 0.05))
 								local corrected = horizontal - sideways.Unit * reduction
@@ -66303,6 +66316,15 @@ more accurate dodging]],
 				local Debug = debug_.AddFolder("Debug")
 				local antiLagFolder = debug_.AddFolder("Anti Lag", true)
 				local detectedFolder = debug_.AddFolder("Detected Features")
+
+				Debug.AddSwitch("Anti Glide diagnostics", function(enabled)
+					state.antiGlideDebug = enabled
+					if enabled then
+						logger.toggle(true)
+						logger.log("[Anti Glide] Diagnostics enabled; switch on Anti Glide and start autofarm.")
+						if not cfg.vars.antiglide then ui.Notify("Anti Glide", "Enable Anti Glide in Movement to collect diagnostics.") end
+					end
+				end)
 
 				Debug.AddSwitch("Anonymous Mode", function(enabled)
 					if not state.hive then
