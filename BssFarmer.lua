@@ -1466,11 +1466,6 @@ do
 		star.BorderSizePixel = 0
 		star.Parent = ImageLabel
 	end
-	ScreenGui.DescendantAdded:Connect(function(object)
-		if object:IsA("TextLabel") or object:IsA("TextButton") or object:IsA("TextBox") then
-			task.defer(function() if object.Parent then object.Font = Enum.Font.GothamBold end end)
-		end
-	end)
 	mobileToggleButton = ImageLabel
 
 	local fieldImages = {
@@ -2599,7 +2594,7 @@ do
 					if row.Name=="Dropdown" then
 						for _,obj in ipairs(row:GetDescendants()) do
 							if obj:IsA("TextButton") or obj:IsA("TextLabel") then
-								obj.TextSize=10; obj.TextTruncate=Enum.TextTruncate.AtEnd
+								obj.TextSize=12; obj.TextTruncate=Enum.TextTruncate.AtEnd
 							end
 						end
 						local button=row:FindFirstChild("TextButton")
@@ -2607,7 +2602,7 @@ do
 							local caption=Instance.new("TextLabel")
 							caption.Name="ClippedCaption"; caption.BackgroundTransparency=1
 							caption.Position=UDim2.fromOffset(8,0); caption.Size=UDim2.new(1,-34,1,0)
-							caption.Font=button.Font; caption.TextSize=10; caption.TextXAlignment=Enum.TextXAlignment.Left
+							caption.Font=button.Font; caption.TextSize=12; caption.TextXAlignment=Enum.TextXAlignment.Left
 							caption.TextTruncate=Enum.TextTruncate.AtEnd; caption.TextColor3=button.TextColor3
 							caption.ZIndex=button.ZIndex+1; caption.Parent=button
 							local function updateCaption() caption.Text=button.Text:gsub("^%s+",""); caption.TextColor3=button.TextColor3 end
@@ -2629,7 +2624,7 @@ do
 					if switch then
 						row.Size=UDim2.new(1,-8,0,30)
 						local label=switch:FindFirstChild("Title")
-						if label then label.Parent=row; label.AnchorPoint=Vector2.new(0,0.5); label.Position=UDim2.new(0,8,0.5,0); label.TextYAlignment=Enum.TextYAlignment.Center; label.Size=UDim2.new(1,-56,1,0); label.TextSize=11; label.TextSize=10; label.TextWrapped=true end
+							if label then label.Parent=row; label.AnchorPoint=Vector2.new(0,0.5); label.Position=UDim2.new(0,8,0.5,0); label.TextYAlignment=Enum.TextYAlignment.Center; label.Size=UDim2.new(1,-56,1,0); label.TextSize=12; label.TextWrapped=true end
 						switch.AnchorPoint=Vector2.new(0,0.5); switch.Position=UDim2.new(1,-46,0.5,0); switch.Size=UDim2.fromOffset(34,18)
 						switch.BackgroundTransparency=0
 						local capsule=switch:FindFirstChildOfClass("UICorner") or Instance.new("UICorner",switch); capsule.CornerRadius=UDim.new(1,0)
@@ -5091,6 +5086,10 @@ do
 		local base=setmetatable({},{__mode="k"})
 		local originalFonts=setmetatable({},{__mode="k"})
 		local fontNames={"Default", "Gotham", "SourceSans", "Arial", "Roboto", "Nunito", "FredokaOne", "Ubuntu", "Cartoon", "Code"}
+		if type(readfile) == "function" then
+			local fontOk, savedFont = pcall(readfile, "BssFarmer_font.txt")
+			if fontOk and type(savedFont) == "string" and table.find(fontNames, savedFont) then theme.font = savedFont end
+		end
 		if not table.find(fontNames, theme.font) then theme.font="Default" end
 		local function persist() pcall(function() writefile("BssFarmer_theme.json",HttpService:JSONEncode(theme)) end) end
 		local function color(a) return Color3.new(a[1],a[2],a[3]) end
@@ -5098,7 +5097,18 @@ do
 			if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then
 				originalFonts[obj]=originalFonts[obj] or obj.Font
 				local ok,font=pcall(function() return theme.font == "Default" and originalFonts[obj] or Enum.Font[theme.font] end)
-				if ok and font then pcall(function() obj.Font=font end) end
+				if ok and font then
+					pcall(function()
+						obj.Font=font
+						if theme.font ~= "Default" then
+							local face=Font.fromEnum(font)
+							obj.FontFace=Font.new(face.Family, Enum.FontWeight.SemiBold, face.Style)
+						end
+					end)
+				end
+				if not obj.TextScaled and obj.TextSize < 12 and not obj:FindFirstAncestor("WorldMap") and obj.Name ~= "Switch" then
+					obj.TextSize = 12
+				end
 			end
 			if protected[obj] then return end
 			if obj.Name == "WorldMap" or obj:FindFirstAncestor("WorldMap") then return end
@@ -5120,7 +5130,13 @@ do
 		end
 		local typography=controls.theme.AddFolder("Font")
 		typography.AddDropdown("Font", fontNames, nil, function(value)
-			if table.find(fontNames, value) then theme.font=value; apply(); persist() end
+			if table.find(fontNames, value) then
+				theme.font=value
+				apply()
+				persist()
+				local saved = type(writefile) == "function" and pcall(writefile, "BssFarmer_font.txt", value)
+				if not saved then ui.Notify("Font", "Could not save font: executor file access is unavailable.") end
+			end
 		end, theme, "font")
 		typography.Toggle(true)
 		ui.windowSounds = theme.windowSounds ~= false
