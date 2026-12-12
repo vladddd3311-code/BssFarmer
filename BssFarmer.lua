@@ -62826,13 +62826,14 @@ end)
 do
 	local mapFolder = controls.minimap.AddFolder("World map")
 	mapFolder.Root.Parent.Size = UDim2.new(1, -8, 0, 0)
-	local hint = mapFolder.AddLabel("Green: fields   |   Gold: shops   |   Purple: hives   |   Blue: you")
+	local hint = mapFolder.AddLabel("Fields  /  Shops  /  Hives  /  Your planters — click the map to select a destination")
+	local planterStatus = mapFolder.AddLabel("Your planters: loading...")
 	local map = Instance.new("TextButton")
 	map.Name = "WorldMap"
 	map.Text = ""
 	map.AutoButtonColor = false
 	map.ClipsDescendants = true
-	map.Size = UDim2.new(1, -8, 0, 430)
+	map.Size = UDim2.new(1, -8, 0, 680)
 	map.BackgroundColor3 = Color3.fromRGB(16, 31, 40)
 	map.BorderSizePixel = 0
 	map.Parent = mapFolder.Container
@@ -62880,19 +62881,25 @@ do
 	end
 	local places = {}
 	local function addPlace(name, position, color, size)
-		local dot = Instance.new("Frame")
+		local dot = Instance.new("TextLabel")
 		dot.Name = "Place"
 		dot.AnchorPoint = Vector2.new(0.5, 0.5)
 		dot.Position = mapPosition(position)
-		dot.Size = UDim2.fromOffset(size, size)
+		dot.Size = UDim2.fromOffset(96, 18)
 		dot.BorderSizePixel = 0
-		dot.BackgroundColor3 = color
+		dot.BackgroundColor3 = Color3.fromRGB(18, 38, 44)
+		dot.BackgroundTransparency = 0.08
+		dot.TextColor3 = color
+		dot.Font = Enum.Font.GothamSemibold
+		dot.TextSize = 10
+		dot.TextTruncate = Enum.TextTruncate.AtEnd
+		dot.Text = name
 		dot.ZIndex = 3
 		dot.Parent = map
 		local corner = Instance.new("UICorner")
-		corner.CornerRadius = UDim.new(1, 0)
+		corner.CornerRadius = UDim.new(0, 5)
 		corner.Parent = dot
-		table.insert(places, { name = name, dot = dot })
+		table.insert(places, { name = name, dot = dot, position = position })
 	end
 	if zones then
 		for _, zone in ipairs(zones:GetChildren()) do
@@ -62935,31 +62942,48 @@ do
 	caption.TextColor3 = Color3.fromRGB(220, 239, 230)
 	caption.TextSize = 12
 	caption.Font = Enum.Font.GothamSemibold
-	caption.Text = "WORLD MAP  /  Hover over a marker"
+	caption.Text = "BEE SWARM  /  WORLD MAP"
 	caption.ZIndex = 5
 	caption.Parent = map
-	map.InputChanged:Connect(function(input)
-		if input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
-		local nearest, best = nil, 14
+	local function layoutPlaces()
+		local width, height = map.AbsoluteSize.X, map.AbsoluteSize.Y
+		if width < 100 or height < 100 then return end
+		local occupied = {}
 		for _, place in ipairs(places) do
-			local center = place.dot.AbsolutePosition + place.dot.AbsoluteSize / 2
-			local distance = (Vector2.new(input.Position.X, input.Position.Y) - center).Magnitude
-			if distance < best then nearest, best = place.name, distance end
+			local p = mapPosition(place.position)
+			local baseX = math.clamp(p.X.Scale * width, 49, width - 49)
+			local baseY = math.clamp(p.Y.Scale * height, 36, height - 10)
+			local bestX, bestY = baseX, baseY
+			for _, offset in ipairs({0, 20, -20, 40, -40, 60, -60, 80, -80, 100, -100}) do
+				local y = math.clamp(baseY + offset, 36, height - 10)
+				local free = true
+				for _, rect in ipairs(occupied) do
+					if math.abs(baseX - rect.X) < 98 and math.abs(y - rect.Y) < 19 then free = false; break end
+				end
+				if free then bestY = y; break end
+			end
+			place.dot.Position = UDim2.fromOffset(bestX, bestY)
+			table.insert(occupied, Vector2.new(bestX, bestY))
 		end
-		caption.Text = nearest or "WORLD MAP  /  Hover over a marker"
-	end)
+	end
+	map:GetPropertyChangedSignal("AbsoluteSize"):Connect(layoutPlaces)
+	task.defer(layoutPlaces)
 	task.defer(function() if map.Parent then map.BackgroundColor3 = Color3.fromRGB(16, 31, 40); map.BackgroundTransparency = 0 end end)
 	local function marker(color, name)
-		local dot = Instance.new("Frame")
+		local dot = Instance.new("TextLabel")
 		dot.Name = name
 		dot.AnchorPoint = Vector2.new(0.5, 0.5)
-		dot.Size = UDim2.fromOffset(10, 10)
+		dot.Size = UDim2.fromOffset(46, 18)
 		dot.BackgroundColor3 = color
+		dot.Text = name == "Player" and "YOU" or "TARGET"
+		dot.TextColor3 = Color3.fromRGB(14, 25, 34)
+		dot.Font = Enum.Font.GothamBold
+		dot.TextSize = 10
 		dot.ZIndex = 4
 		dot.Visible = false
 		dot.Parent = map
 		local round = Instance.new("UICorner")
-		round.CornerRadius = UDim.new(1, 0)
+		round.CornerRadius = UDim.new(0, 5)
 		round.Parent = dot
 		return dot
 	end
@@ -62999,8 +63023,57 @@ do
 	mapFolder.AddButton("Stop flight", function()
 		if state.tweennoclip then stopMovement() end
 	end)
+	local planterSignature = nil
+	local function refreshMapPlanters()
+		local ok, ownPlanters, planterTypes = pcall(function()
+			local list = debug.getupvalue(gameApi.LocalPlanters, 1)
+			local types = secureCall(require(ReplicatedStorage.PlanterTypes).GetTypes)
+			return list, types
+		end)
+		if not ok or type(ownPlanters) ~= "table" or type(planterTypes) ~= "table" then
+			planterStatus.Text = "Your planters: unavailable"
+			return
+		end
+		local names, marks = {}, {}
+		for _, planter in pairs(ownPlanters) do
+			if type(planter) == "table" and planter.IsMine and planterTypes[planter.Type] then
+				local name = planterTypes[planter.Type].DisplayName
+				local matches = {}
+				for _, entry in ipairs(tracked.planters) do
+					if entry.name == name then table.insert(matches, entry) end
+				end
+				if #matches == 1 then
+					local entry = matches[1]
+					table.insert(names, name .. " — " .. (entry.field or "unknown field"))
+					table.insert(marks, entry)
+				else
+					table.insert(names, name .. " — location unknown")
+				end
+			end
+		end
+		table.sort(names)
+		local signature = table.concat(names, " | ")
+		if signature == planterSignature then return end
+		planterSignature = signature
+		planterStatus.Text = #names > 0 and ("Your planters: " .. signature) or "Your planters: none detected"
+		for i = #places, 1, -1 do
+			if places[i].planter then places[i].dot:Destroy(); table.remove(places, i) end
+		end
+		for _, entry in ipairs(marks) do
+			addPlace(entry.name, entry.position, Color3.fromRGB(255, 150, 214), 9)
+			places[#places].planter = true
+		end
+		layoutPlaces()
+	end
+	task.spawn(refreshMapPlanters)
 	local elapsed = 0
+	local planterElapsed = 0
 	connections:Add("minimapPlayer", RunService.Heartbeat:Connect(function(dt)
+		planterElapsed += dt
+		if planterElapsed >= 5 then
+			planterElapsed = 0
+			task.spawn(refreshMapPlanters)
+		end
 		elapsed += dt
 		if elapsed < 0.2 then return end
 		elapsed = 0
