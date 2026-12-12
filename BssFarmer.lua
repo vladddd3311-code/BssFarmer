@@ -84,6 +84,7 @@ local cfg = {
 		guidingfieldblacklist = false,
 		smileytime = 4,
 		prioritysmiley = false,
+		prioritydupes = false,
 		smileyminimumdupes = 1,
 		farmcombococonuts = true,
 		combofield = false,
@@ -6229,7 +6230,7 @@ do
 
 	watchDupedTokens = function(enable)
 		if not enable or connections:Get("dupedtokens") then
-			if not enable and not cfg.autoquest.dupedtokens and not cfg.autofarm.farmdupedtokens and not cfg.autofarm.prioritysmiley then
+			if not enable and not cfg.autoquest.dupedtokens and not cfg.autofarm.farmdupedtokens and not cfg.autofarm.prioritysmiley and not cfg.autofarm.prioritydupes then
 				connections:Cancel("dupedtokens")
 				connections:Cancel("dupedtokens2")
 			end
@@ -45264,9 +45265,33 @@ do
 			return best
 		end
 
-		pickTarget = function(opts)
+		local function priorityDupe(opts)
+            if not cfg.autofarm.prioritydupes or opts.loot or opts.rbc then return nil end
+            if not connections:Get("dupedtokens") then watchDupedTokens(true) end
+            local best, nearest = nil, math.huge
+            for key, entry in pairs(tracked.dupedtokens) do
+                local hidden = type(key) == "number"
+                local obj = hidden and entry or key
+                if not hidden and not obj.Parent then continue end
+                local icon = hidden and entry.Icon or (entry.decal and entry.decal.Texture)
+                local id = string.match(icon or "", "%d+")
+                if not id or not tokenPriority.duped[id] then continue end
+                local pos = obj.Position - Vector3.new(0, 10, 0)
+                local field = getFieldAt(pos)
+                if not field or (not opts.ignorefield and field ~= currentField) then continue end
+                if opts.avoid and not isPathClear(pos, opts.avoid) then continue end
+                if opts.range and ((pos - (opts.origin or position or getRootPart().Position)) * Vector3.new(1, 0, 1)).Magnitude > opts.range then continue end
+                local d = distanceTo(pos, true)
+                if d < nearest then best, nearest = obj, d end
+            end
+            return best
+        end
+
+        pickTarget = function(opts)
 			local smiley = prioritySmiley(opts)
 			if smiley then return "Duped Smiley", smiley end
+            local dupe = priorityDupe(opts)
+            if dupe then return "Duped", dupe end
 			local fallbackToken = nil
 			local bestToken = nil
 			local bestTarget = nil
@@ -50708,15 +50733,15 @@ do
 		end
 
 		local function walkOnto(targetObject, trackedKey)
-            if trackedKey == "dupedsmiley" then
+            if trackedKey == "dupedsmiley" or (trackedKey == "dupedtokens" and cfg.autofarm.prioritydupes) then
                 local key = targetObject.Name == true and targetObject.ID or targetObject
                 local deadline = os.clock() + 6
                 local nextMove = 0
-                while tracked and tracked.dupedsmiley[key] and os.clock() < deadline do
+                while tracked and tracked[trackedKey][key] and os.clock() < deadline do
                     if state.stop or state.fasttween or getHumanoid().Health <= 0 then return end
                     if typeof(key) == "Instance" and not key.Parent then break end
                     if targetObject.Name == true and targetObject.ChargeStart and os.clock() - targetObject.ChargeStart >= 1 then
-                        tracked.dupedsmiley[key] = nil
+                        tracked[trackedKey][key] = nil
                         break
                     end
                     if os.clock() >= nextMove and distanceTo(targetObject.Position, true) > 1 then
@@ -50763,6 +50788,8 @@ do
 		collectTarget = function(options)
 			local smiley = prioritySmiley(options)
 			if smiley then return walkOnto(smiley, "dupedsmiley") end
+            local dupe = priorityDupe(options)
+            if dupe then return walkOnto(dupe, "dupedtokens") end
 			if cfg.autofarm.tokentiming and not cfg.antilag.bees and not connections:Get("bees")
 				and not options.loot and not options.rbc and not options.avoid then
 				local predicted = tokenSys.predictBee()
@@ -64000,7 +64027,11 @@ do
 					watchDupedTokens(n)
 				end, "autofarm", "farmdupedtokens")
 
-				farmFolder.AddSwitch("Priority Smiley Token", function(n)
+				farmFolder.AddSwitch("Priority Duped Tokens", function(n)
+                    watchDupedTokens(n)
+                end, "autofarm", "prioritydupes", { Tooltip = "Collect the nearest allowed duplicate before regular tokens. Priority Smiley goes first." })
+
+                farmFolder.AddSwitch("Priority Smiley Token", function(n)
 					watchDupedTokens(n)
 				end, "autofarm", "prioritysmiley", { Tooltip = "Collect the smiley first when enough duplicated tokens exist in its field. Ignores Smiley Token Wait Duration." })
 				farmFolder.AddSlider("Smiley Minimum Duped Tokens", nil, 1, 10, "autofarm", "smileyminimumdupes", { Left = true })
