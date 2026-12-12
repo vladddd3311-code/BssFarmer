@@ -2072,17 +2072,17 @@ do
 		local pendingLogs = {}
 		local consoleLines = {}
 		local consoleLabels = {}
-		local currentCategory = "Все"
+		local currentCategory = "All"
 		local categories = {
-			{ "Все", {} },
-			{ "Грибы", { "puffshroom", "puffshrooms", "mushroom", "гриб" } },
-			{ "Ростки", { "sprout", "рост" } },
-			{ "Ресурсы", { "resource", "inventory", "item", "token", "loot", "drop", "ресурс", "токен" } },
-			{ "Фарм", { "farm", "field", "pollen", "honey", "collect", "фарм", "поле", "мед" } },
-			{ "Плантеры", { "planter", "nectar", "плантер", "нектар" } },
-			{ "Квесты", { "quest", "квест" } },
-			{ "Бой", { "combat", "mob", "monster", "boss", "kill", "attack", "бой", "моб" } },
-			{ "Ошибки", { "[error]", "[warn]", "error", "fail", "ошиб" } },
+			{ "All", {} },
+			{ "Puffshrooms", { "puffshroom", "puffshrooms", "mushroom", "гриб" } },
+			{ "Sprouts", { "sprout", "рост" } },
+			{ "Resources", { "resource", "inventory", "item", "token", "loot", "drop", "ресурс", "токен" } },
+			{ "Farming", { "farm", "field", "pollen", "honey", "collect", "фарм", "поле", "мед" } },
+			{ "Planters", { "planter", "nectar", "плантер", "нектар" } },
+			{ "Quests", { "quest", "квест" } },
+			{ "Combat", { "combat", "mob", "monster", "boss", "kill", "attack", "бой", "моб" } },
+			{ "Errors", { "[error]", "[warn]", "error", "fail", "ошиб" } },
 		}
 		local search = Instance.new("TextBox")
 		search.Name = "ConsoleSearch"
@@ -2092,7 +2092,7 @@ do
 		search.BackgroundTransparency = 0.1
 		search.BorderSizePixel = 0
 		search.ClearTextOnFocus = false
-		search.PlaceholderText = "Поиск в консоли..."
+		search.PlaceholderText = "Search console..."
 		search.Text = ""
 		search.TextColor3 = Color3.fromRGB(235, 242, 255)
 		search.PlaceholderColor3 = Color3.fromRGB(150, 164, 185)
@@ -2125,7 +2125,7 @@ do
 			local text = string.lower(label.Text)
 			local query = string.lower(search.Text)
 			if query ~= "" and not string.find(text, query, 1, true) then return false end
-			if currentCategory == "Все" then return true end
+			if currentCategory == "All" then return true end
 			for _, category in ipairs(categories) do
 				if category[1] == currentCategory then
 					for _, keyword in ipairs(category[2]) do
