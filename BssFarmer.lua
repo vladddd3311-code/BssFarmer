@@ -1008,20 +1008,15 @@ stopMovement = function()
 	if humanoid.health ~= 0 then
 		local rootPart = getRootPart()
 		humanoid:MoveTo(rootPart.Position)
-		local wasTweening = state.tweennoclip ~= nil
 		if state.tweennoclip then
 			state.tweennoclip:Disconnect()
 			state.tweennoclip = nil
 		end
 		if state.tweencollisions then
-			for part in pairs(state.tweencollisions) do
-				if part.Parent then part.CanCollide = true end
+			for part, original in pairs(state.tweencollisions) do
+				if part.Parent then part.CanCollide = original end
 			end
 			state.tweencollisions = nil
-		end
-		if wasTweening and cfg.vars.antiglide then
-			local velocity = rootPart.AssemblyLinearVelocity
-			rootPart.AssemblyLinearVelocity = Vector3.new(0, velocity.Y, 0)
 		end
 
 		if cfg.vars.movement ~= "Tween" then
@@ -8074,14 +8069,17 @@ do
 		AlignOrientation.RigidityEnabled = true
 		AlignOrientation.CFrame = rootPart.CFrame
 		AlignOrientation.Parent = rootPart
+		state.tweencollisions = {}
+		for _, part in ipairs(character:GetDescendants()) do
+			if part:IsA("BasePart") then state.tweencollisions[part] = part.CanCollide end
+		end
 		humanoid:ChangeState(Enum.HumanoidStateType.Physics)
 
-		state.tweencollisions = {}
 		state.tweennoclip = RunService.PreSimulation:Connect(function()
 			for n, n in ipairs(character:GetDescendants()) do
-				if n:IsA("BasePart") and n.CanCollide then
-					state.tweencollisions[n] = true
-					n.CanCollide = false
+				if n:IsA("BasePart") then
+					if state.tweencollisions[n] == nil then state.tweencollisions[n] = n.CanCollide end
+					if n.CanCollide then n.CanCollide = false end
 				end
 			end
 		end)
@@ -66017,14 +66015,8 @@ more accurate dodging]],
 							end
 							local velocity = root.AssemblyLinearVelocity
 							local direction = humanoid.MoveDirection
-							local isTweening = state.tweennoclip ~= nil
-							local alignment = isTweening and root:FindFirstChildOfClass("AlignPosition")
-							if isTweening then
+							if state.tweennoclip or root:FindFirstChildOfClass("AlignPosition") or humanoid.FloorMaterial == Enum.Material.Air then
 								idleSince = nil
-								if not alignment then return end
-								direction = alignment.Position - root.Position
-								if Vector3.new(direction.X, 0, direction.Z).Magnitude < 3 then return end
-							elseif root:FindFirstChildOfClass("AlignPosition") then
 								return
 							end
 							local horizontal = Vector3.new(velocity.X, 0, velocity.Z)
@@ -66033,7 +66025,7 @@ more accurate dodging]],
 								local desired = Vector3.new(direction.X, 0, direction.Z)
 								if desired.Magnitude > 0.01 then
 									local speed = horizontal.Magnitude
-									local corrected = horizontal:Lerp(desired.Unit * speed, isTweening and 0.15 or 0.5)
+									local corrected = horizontal:Lerp(desired.Unit * speed, 0.5)
 									if corrected.Magnitude > 0.01 then
 										corrected = corrected.Unit * speed
 									else
