@@ -50,6 +50,7 @@ end
 local cfg = {
 	vars = {
 		walkspeedenabled = false,
+		antiglide = false,
 		walkspeed = 45,
 		walkdynamic = false,
 		walkspeed2 = 1.5,
@@ -65255,6 +65256,27 @@ more accurate dodging]],
 						end)
 					end
 				end, "vars", "walkspeedenabled")
+
+				Movement.AddSwitch("Anti Glide", function(enabled)
+					if not enabled then
+						connections:Cancel("antiglide")
+					elseif not connections:Get("antiglide") then
+						connections:Add("antiglide", RunService.Heartbeat:Connect(function()
+							local character = localPlayer.Character
+							local humanoid = character and character:FindFirstChildOfClass("Humanoid")
+							local root = character and character:FindFirstChild("HumanoidRootPart")
+							if cfg.vars.movement ~= "Walk" or not humanoid or not root or humanoid.Health <= 0
+								or humanoid.Sit or humanoid.FloorMaterial == Enum.Material.Air
+								or humanoid.MoveDirection.Magnitude > 0.01 then
+								return
+							end
+							local velocity = root.AssemblyLinearVelocity
+							if math.abs(velocity.X) > 0.01 or math.abs(velocity.Z) > 0.01 then
+								root.AssemblyLinearVelocity = Vector3.new(0, velocity.Y, 0)
+							end
+						end))
+					end
+				end, "vars", "antiglide")
 
 				local dynamicSpeedSwitch = Movement.AddSwitch("Dynamic Walk Speed", function(n)
 					if walkSpeedSlider then
