@@ -2247,21 +2247,36 @@ do
 		sound.Volume = 0.25
 		sound.Parent = ScreenGui
 		ui.windowSounds = true
+		ui.soundModes = {
+			["Classic"] = {"12221967", 1, 0.25},
+			["Soft"] = {"88442833509532", 0.9, 0.2},
+			["Bright"] = {"88442833509532", 1.3, 0.22},
+			["Bubble"] = {"77120543307812", 1, 0.22},
+			["Bubble Low"] = {"77120543307812", 0.8, 0.22},
+			["Digital"] = {"124993589864467", 1, 0.2},
+			["Digital High"] = {"124993589864467", 1.25, 0.2},
+			["Tap"] = {"122835655736085", 1, 0.2},
+			["Deep Click"] = {"12221967", 0.72, 0.25},
+			["Quick Click"] = {"12221967", 1.5, 0.2},
+		}
+		ui.soundMode = "Classic"
+		local function playInterfaceSound(enabled)
+			if not ui.windowSounds then return end
+			local mode = ui.soundModes[ui.soundMode] or ui.soundModes.Classic
+			sound.SoundId = "rbxassetid://" .. mode[1]
+			sound.Volume = mode[3]
+			sound.PlaybackSpeed = mode[2] * (enabled and 1.08 or 0.92)
+			pcall(function() sound:Stop(); sound:Play() end)
+		end
 		ui.PlayToggleSound = function(enabled)
-			if ui.windowSounds then
-				sound.PlaybackSpeed = enabled and 1.2 or 0.9
-				pcall(function() sound:Stop(); sound:Play() end)
-			end
+			playInterfaceSound(enabled)
 		end
 		local activeTween, animationId = nil, 0
 		ui.SetWindowVisible = function(visible)
 			animationId += 1
 			local id = animationId
 			if activeTween then activeTween:Cancel() end
-			if ui.windowSounds then
-				sound.PlaybackSpeed = visible and 1.12 or 0.9
-				pcall(function() sound:Stop(); sound:Play() end)
-			end
+			playInterfaceSound(visible)
 			if visible then
 				launcher.Visible = false
 				ImageLabel.Visible = true
@@ -5079,7 +5094,7 @@ do
 
 	currentField = nil
 	do
-		local theme={gui={0.12,0.19,0.31},text={0.88,0.93,1},png="",opacity=0.4,font="Default",windowSounds=true}
+		local theme={gui={0.12,0.19,0.31},text={0.88,0.93,1},png="",opacity=0.4,font="Default",windowSounds=true,soundMode="Classic"}
 		pcall(function() local data=HttpService:JSONDecode(readfile("BssFarmer_theme.json")); for k,v in pairs(data) do theme[k]=v end end)
 		local window=ScreenGui:FindFirstChild("Window")
 		local protected=setmetatable({},{__mode="k"})
@@ -5140,12 +5155,23 @@ do
 		end, theme, "font")
 		typography.Toggle(true)
 		ui.windowSounds = theme.windowSounds ~= false
+		local soundModeNames = {"Classic", "Soft", "Bright", "Bubble", "Bubble Low", "Digital", "Digital High", "Tap", "Deep Click", "Quick Click"}
+		if not ui.soundModes[theme.soundMode] then theme.soundMode = "Classic" end
+		ui.soundMode = theme.soundMode
 		local soundSettings = controls.theme.AddFolder("Sounds")
 		soundSettings.AddSwitch("Interface sounds", function(enabled)
 			theme.windowSounds = enabled
 			ui.windowSounds = enabled
 			persist()
 		end, theme, "windowSounds")
+		soundSettings.AddDropdown("Sound mode", soundModeNames, nil, function(value, previous)
+			if ui.soundModes[value] then
+				theme.soundMode = value
+				ui.soundMode = value
+				persist()
+				if value ~= previous then ui.PlayToggleSound(true) end
+			end
+		end, theme, "soundMode")
 		soundSettings.Toggle(true)
 		local image=create("ImageLabel",{Name="CustomThemeBackground",BackgroundTransparency=1,Position=window.Position,Size=window.Size,ZIndex=0,ScaleType=Enum.ScaleType.Crop,ImageTransparency=1},ScreenGui)
 		local backgroundScale = create("UIScale",{Scale=1},image)
