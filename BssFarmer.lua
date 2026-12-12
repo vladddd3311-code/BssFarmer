@@ -2252,6 +2252,12 @@ do
 		sound.Volume = 0.25
 		sound.Parent = ScreenGui
 		ui.windowSounds = true
+		ui.PlayToggleSound = function(enabled)
+			if ui.windowSounds then
+				sound.PlaybackSpeed = enabled and 1.2 or 0.9
+				pcall(function() sound:Stop(); sound:Play() end)
+			end
+		end
 		local activeTween, animationId = nil, 0
 		ui.SetWindowVisible = function(visible)
 			animationId += 1
@@ -2822,6 +2828,7 @@ do
 					else
 						isOn = not isOn
 						switch.Text = isOn and utf8.char(10003) or ""
+						if ui.PlayToggleSound then ui.PlayToggleSound(isOn) end
 
 						if configSource then
 							configTable[configKey] = isOn
@@ -5118,7 +5125,7 @@ do
 		typography.Toggle(true)
 		ui.windowSounds = theme.windowSounds ~= false
 		local soundSettings = controls.theme.AddFolder("Sounds")
-		soundSettings.AddSwitch("Window sounds", function(enabled)
+		soundSettings.AddSwitch("Interface sounds", function(enabled)
 			theme.windowSounds = enabled
 			ui.windowSounds = enabled
 			persist()
@@ -63072,7 +63079,7 @@ do
 			addPlace(displayName, position, Color3.fromRGB(255, 206, 105), 9)
 		end
 	end
-	local function previewPart(place, source)
+	local function previewPart(place, source, large)
 		if not source or not source:IsA("BasePart") then return end
 		local ok, copy = pcall(function() return source:Clone() end)
 		if not ok or not copy then return end
@@ -63085,7 +63092,7 @@ do
 		view.BackgroundTransparency = 1
 		view.AnchorPoint = Vector2.new(0.5, 0)
 		view.Position = UDim2.fromScale(0.5, 0.03)
-		view.Size = UDim2.fromOffset(22, 18)
+		view.Size = large and UDim2.fromOffset(38, 32) or UDim2.fromOffset(22, 18)
 		view.Ambient = Color3.fromRGB(200, 200, 200)
 		view.LightColor = Color3.new(1, 1, 1)
 		view.ZIndex = place.dot.ZIndex + 2
@@ -63117,14 +63124,16 @@ do
 	local npcs = workspace:FindFirstChild("NPCs")
 	if npcs then
 		for _, npc in ipairs(npcs:GetChildren()) do
-			if npc.Name:lower():find("bear", 1, true) then
+			if npc.Name:lower():find("bear", 1, true) and not npc.Name:lower():find("gummy bear", 1, true) then
 				local platform = npc:FindFirstChild("Platform")
 				if platform and platform:IsA("BasePart") then
 					addPlace(npc.Name, platform.Position, Color3.fromRGB(225, 202, 160), 10)
 					places[#places].bear = true
 					places[#places].dot.BackgroundColor3 = Color3.fromRGB(202, 158, 109)
+					local bearLabel = places[#places].dot:FindFirstChild("PlaceName")
+					if bearLabel then bearLabel.Position = UDim2.fromOffset(2, 32); bearLabel.Size = UDim2.new(1, -4, 1, -32) end
 					local head = npc:FindFirstChild("Head", true)
-					if head and head:IsA("BasePart") then previewPart(places[#places], head) end
+					if head and head:IsA("BasePart") then previewPart(places[#places], head, true) end
 				end
 			end
 		end
