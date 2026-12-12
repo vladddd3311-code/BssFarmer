@@ -66074,6 +66074,18 @@ more accurate dodging]],
 							end
 							local targetDistance = desired.Magnitude
 							desired = desired.Unit
+							if autoTarget then
+								-- The farmer continually issues Move/MoveTo. Resolve its horizontal
+								-- velocity against that same target instead of slowly damping drift.
+								local step = math.clamp(dt, 1 / 240, 0.1)
+								local speed = math.min(horizontal.Magnitude, humanoid.WalkSpeed)
+								local remaining = math.max(0, targetDistance - 1)
+								speed = math.min(speed, remaining / (step * 2))
+								local corrected = desired * speed
+								root.AssemblyLinearVelocity = Vector3.new(corrected.X, velocity.Y, corrected.Z)
+								antiGlideDiagnostic("farm correction", string.format("distance=%.1f before=%.1f after=%.1f air=%s", targetDistance, horizontal.Magnitude, corrected.Magnitude, tostring(not onGround)))
+								return
+							end
 							if not onGround then
 								antiGlideDiagnostic("air", string.format("farm=%s target=%s speed=%.1f vertical=%.1f", tostring(cfg.autofarm.enabled), tostring(autoTarget ~= nil), horizontal.Magnitude, velocity.Y))
 								local targetSpeed = math.max(humanoid.WalkSpeed, horizontal:Dot(desired))
