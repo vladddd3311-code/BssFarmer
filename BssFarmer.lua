@@ -7192,6 +7192,17 @@ local function findPath(from, to, useCannon, nodes, links)
 	return pathPoints
 end
 
+local function farmMoveTo(target)
+	local humanoid = getHumanoid()
+	if cfg.vars.antiglide and cfg.autofarm.enabled and typeof(target) == "Vector3" then
+		local root = getRootPart()
+		local distance = (Vector3.new(target.X, 0, target.Z) - Vector3.new(root.Position.X, 0, root.Position.Z)).Magnitude
+		state.antiGlideTarget = target
+		state.antiGlideTargetUntil = os.clock() + math.clamp(distance / math.max(humanoid.WalkSpeed, 1) + 0.5, 0.5, 4)
+	end
+	humanoid:MoveTo(target)
+end
+
 local function walkTo(target, timeout, range)
 	if getHumanoid().Health == 0 then
 		error("return", 0)
@@ -7203,7 +7214,7 @@ local function walkTo(target, timeout, range)
 		end
 	end
 
-	getHumanoid():MoveTo(target)
+	farmMoveTo(target)
 	local now, finished = os.clock()
 
 	connections:Add("movetofinished", getHumanoid().MoveToFinished:Connect(function()
@@ -50082,7 +50093,7 @@ do
 		collectObject = function(object, trackedKey, reachDistance, longTimeout, keepMoving, useTween, cloudMode, hasId)
 			if not useTween then
 				if (reachDistance or 5) < distanceTo(object.Position, true) then
-					getHumanoid():MoveTo(object.Position)
+					farmMoveTo(object.Position)
 				end
 			end
 
@@ -50120,7 +50131,7 @@ do
 				end
 
 				if not useTween and not (not keepMoving or not (not cloudMode or not not (distanceTo(object.Position, true) > 6))) then
-					getHumanoid():MoveTo(object.Position)
+					farmMoveTo(object.Position)
 				end
 			end
 
@@ -50147,7 +50158,7 @@ do
 					if not part.Parent or os.clock() - now > 3 or distanceTo(part.Position, true) < 2 then
 						break
 					end
-					getHumanoid():MoveTo(part.Position)
+					farmMoveTo(part.Position)
 				end
 			end
 
@@ -50370,7 +50381,7 @@ do
 				if not (not state.break1 and getHumanoid().Health ~= 0) then
 					break
 				end
-				getHumanoid():MoveTo(waypoint.Position)
+				farmMoveTo(waypoint.Position)
 
 				while distanceTo(waypoint.Position, true) > 6 do
 					if not RunService.Heartbeat:Wait() then
@@ -50413,7 +50424,7 @@ do
 					now2 = os.clock()
 
 					if distanceTo(v132.v.Position, true) > 6 then
-						getHumanoid():MoveTo(v132.v.Position)
+						farmMoveTo(v132.v.Position)
 					end
 
 					while not (not v132.v.Parent or not (not not (distanceTo(v132.v.Position, true) > 6) and os.clock() - now2 < 4)) do
@@ -50484,7 +50495,7 @@ do
 				if not (not state.break1 and getHumanoid().Health ~= 0) then
 					break
 				end
-				getHumanoid():MoveTo(waypoint.Position)
+				farmMoveTo(waypoint.Position)
 
 				while distanceTo(waypoint.Position, true) > 6 do
 					if not RunService.Heartbeat:Wait() then
@@ -50527,7 +50538,7 @@ do
 					now2 = os.clock()
 
 					if distanceTo(v134.v.Position, true) > 6 then
-						getHumanoid():MoveTo(v134.v.Position)
+						farmMoveTo(v134.v.Position)
 					end
 
 					while not (not tracked.precise2[v134.v.ID] or not (not not (distanceTo(v134.v.Position, true) > 6) and os.clock() - now2 < 4)) do
@@ -50585,7 +50596,7 @@ do
 			local target = distanceTo(vector5) > distanceTo(target2) and vector5 or target2
 
 			if distanceTo(target) > 4 then
-				getHumanoid():MoveTo(target)
+				farmMoveTo(target)
 			end
 
 			local triangulating = true
@@ -50608,7 +50619,7 @@ do
 
 		local function walkOnto(targetObject, trackedKey)
 			if distanceTo(targetObject.Position, true) > 4 then
-				getHumanoid():MoveTo(targetObject.Position)
+				farmMoveTo(targetObject.Position)
 			end
 
 			local now = os.clock()
@@ -50644,7 +50655,7 @@ do
 				and not options.loot and not options.rbc and not options.avoid then
 				local predicted = tokenSys.predictBee()
 				if predicted then
-					getHumanoid():MoveTo(predicted)
+					farmMoveTo(predicted)
 					task.wait(0.15)
 					return true
 				end
@@ -50748,7 +50759,7 @@ do
 					if distance > 5 then
 						local travelTime = distance / getHumanoid().WalkSpeed
 						nextMoveTime = os.clock() + (travelTime > 1 and 1 or travelTime)
-						getHumanoid():MoveTo(target)
+						farmMoveTo(target)
 					else
 						nextMoveTime = os.clock() + 0.2
 					end
@@ -63788,6 +63799,7 @@ do
 				fieldIntervalSlider.SetVisible(false)
 
 				local idleAutofarmControl = Farming.AddSwitch("Autofarm", function(n)
+					if not n then state.antiGlideTarget = nil; state.antiGlideTargetUntil = nil end
 					if n and not state.stop and not threads:Get("Autofarm") then
 						threads:Add("Autofarm", autofarmLoop)
 					elseif not n and threads:Get("Autofarm") then
