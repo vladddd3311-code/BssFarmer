@@ -7428,6 +7428,11 @@ do
 	end
 
 	function tokenSys.remove(id)
+		local trip = state and state.fastRareTrip
+		if trip and id ~= nil and trip.id == id then
+			trip.lost = true
+			if trip.outbound then trip.tween:Cancel() end
+		end
 		local info = tokenSys.map[id]
 
 		if info then
@@ -43027,17 +43032,58 @@ do
 					end)
 				end
 			else
-				local distance = distanceTo(tokenData.Pos)
-				local tween = TweenService:Create(getRootPart(), TweenInfo.new(distance / 200, Enum.EasingStyle.Linear, Enum.EasingDirection.Out), { CFrame = CFrame.new(tokenData.Pos) })
+				local root = getRootPart()
+				local humanoid = getHumanoid()
+				local origin = root.CFrame
+				local distance = (root.Position - tokenData.Pos).Magnitude
+				local tween = TweenService:Create(root, TweenInfo.new(math.max(distance / 200, 0.01), Enum.EasingStyle.Linear), { CFrame = CFrame.new(tokenData.Pos) })
 				stopMovement()
+				local trip = { id = tokenData.ID, tween = tween, outbound = true, lost = false }
+				state.fastRareTrip = trip
 				state.fasttween = true
+				local expires = os.clock() + (tonumber(tokenData.Dur) or 60)
+				local function interrupted()
+					return not tracked or state.fastRareTrip ~= trip or state.stop or state.stopfasttween
+						or not cfg.detected.fastraretween or not root.Parent or humanoid.Health <= 0
+						or localPlayer.Character ~= root.Parent
+				end
 				tween:Play()
 				threadCount += 1
-
 				threads:Add(threadCount, function()
-					tween.Completed:Wait()
-					task.wait(distance > 200 and 0.3 or 0.1)
-					state.fasttween = nil
+					local ok, err = pcall(function()
+						while tween.PlaybackState == Enum.PlaybackState.Playing do
+							if interrupted() then tween:Cancel(); return end
+							if os.clock() >= expires or (typeof(trip.id) == "Instance" and not trip.id.Parent) then
+								trip.lost = true
+							end
+							if trip.lost then tween:Cancel(); break end
+							RunService.Heartbeat:Wait()
+						end
+						trip.outbound = false
+						if interrupted() then return end
+						if not trip.lost then
+							local untilTime = os.clock() + (distance > 200 and 0.3 or 0.1)
+							while not trip.lost and os.clock() < untilTime do
+								if interrupted() then return end
+								RunService.Heartbeat:Wait()
+							end
+						end
+						if trip.lost and not interrupted() then
+							local returnTime = (root.Position - origin.Position).Magnitude / 200
+							trip.tween = TweenService:Create(root, TweenInfo.new(math.max(returnTime, 0.01), Enum.EasingStyle.Linear), { CFrame = origin })
+							trip.tween:Play()
+							while trip.tween.PlaybackState == Enum.PlaybackState.Playing do
+								if interrupted() then trip.tween:Cancel(); return end
+								RunService.Heartbeat:Wait()
+							end
+						end
+					end)
+					trip.tween:Cancel()
+					if state.fastRareTrip == trip then
+						state.fastRareTrip = nil
+						state.fasttween = nil
+					end
+					if not ok then logger.warn("Rare tween interrupted:", tostring(err)) end
 				end)
 			end
 		end,
