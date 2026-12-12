@@ -65272,7 +65272,7 @@ more accurate dodging]],
 							local character = localPlayer.Character
 							local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 							local root = character and character:FindFirstChild("HumanoidRootPart")
-							if cfg.autofarm.enabled or not humanoid or not root or humanoid.Health <= 0 or humanoid.Sit
+							if not humanoid or not root or humanoid.Health <= 0 or humanoid.Sit
 								or humanoid.FloorMaterial == Enum.Material.Air or state.tweennoclip
 								or root:FindFirstChildOfClass("AlignPosition") then
 								return
@@ -65283,11 +65283,16 @@ more accurate dodging]],
 							if direction.Magnitude > 0.01 then
 								local desired = Vector3.new(direction.X, 0, direction.Z)
 								if desired.Magnitude > 0.01 then
-									local speed = math.min(horizontal.Magnitude, humanoid.WalkSpeed)
-									local corrected = desired.Unit * speed
+									local speed = horizontal.Magnitude
+									local corrected = horizontal:Lerp(desired.Unit * speed, cfg.autofarm.enabled and 0.5 or 1)
+									if corrected.Magnitude > 0.01 then
+										corrected = corrected.Unit * speed
+									else
+										corrected = desired.Unit * speed
+									end
 									root.AssemblyLinearVelocity = Vector3.new(corrected.X, velocity.Y, corrected.Z)
 								end
-							elseif horizontal.Magnitude > 0.01 then
+							elseif not cfg.autofarm.enabled and horizontal.Magnitude > 0.01 then
 								root.AssemblyLinearVelocity = Vector3.new(0, velocity.Y, 0)
 							end
 						end))
