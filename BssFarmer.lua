@@ -66005,8 +66005,7 @@ more accurate dodging]],
 					if not enabled then
 						connections:Cancel("antiglide")
 					elseif not connections:Get("antiglide") then
-						local idleSince = nil
-						connections:Add("antiglide", RunService.Heartbeat:Connect(function()
+						connections:Add("antiglide", RunService.Heartbeat:Connect(function(dt)
 							local character = localPlayer.Character
 							local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 							local root = character and character:FindFirstChild("HumanoidRootPart")
@@ -66015,31 +66014,21 @@ more accurate dodging]],
 							end
 							local velocity = root.AssemblyLinearVelocity
 							local direction = humanoid.MoveDirection
-							if state.tweennoclip or root:FindFirstChildOfClass("AlignPosition") or humanoid.FloorMaterial == Enum.Material.Air then
-								idleSince = nil
+							local humanoidState = humanoid:GetState()
+							if state.tweennoclip or root:FindFirstChildOfClass("AlignPosition") or humanoid.FloorMaterial == Enum.Material.Air
+								or (humanoidState ~= Enum.HumanoidStateType.Running and humanoidState ~= Enum.HumanoidStateType.RunningNoPhysics) then
 								return
 							end
 							local horizontal = Vector3.new(velocity.X, 0, velocity.Z)
-							if direction.Magnitude > 0.01 then
-								idleSince = nil
-								local desired = Vector3.new(direction.X, 0, direction.Z)
-								if desired.Magnitude > 0.01 then
-									local speed = horizontal.Magnitude
-									local corrected = horizontal:Lerp(desired.Unit * speed, 0.5)
-									if corrected.Magnitude > 0.01 then
-										corrected = corrected.Unit * speed
-									else
-										corrected = desired.Unit * speed
-									end
-									root.AssemblyLinearVelocity = Vector3.new(corrected.X, velocity.Y, corrected.Z)
-								end
-							elseif humanoid.FloorMaterial ~= Enum.Material.Air and horizontal.Magnitude > 0.01 then
-								idleSince = idleSince or os.clock()
-								if not cfg.autofarm.enabled or os.clock() - idleSince >= 0.2 then
-									root.AssemblyLinearVelocity = Vector3.new(0, velocity.Y, 0)
-								end
-							else
-								idleSince = nil
+							local desired = Vector3.new(direction.X, 0, direction.Z)
+							if desired.Magnitude <= 0.01 then return end
+							desired = desired.Unit
+							local sideways = horizontal - desired * horizontal:Dot(desired)
+							local sidewaysSpeed = sideways.Magnitude
+							if sidewaysSpeed > 0.01 then
+								local reduction = math.min(sidewaysSpeed, 90 * math.clamp(dt, 0, 0.05))
+								local corrected = horizontal - sideways.Unit * reduction
+								root.AssemblyLinearVelocity = Vector3.new(corrected.X, velocity.Y, corrected.Z)
 							end
 						end))
 					end
