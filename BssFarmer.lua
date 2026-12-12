@@ -63785,6 +63785,7 @@ do
 						threads:Cancel("Autofarm")
 						stopMovement()
 					end
+					if not n and state.tweennoclip then stopMovement() end
 				end, "autofarm", "enabled")
 				controls.Autofarm = idleAutofarmControl
                 _G.BssFarmerIdleBridge = {
@@ -66014,6 +66015,16 @@ more accurate dodging]],
 							end
 							local velocity = root.AssemblyLinearVelocity
 							local direction = humanoid.MoveDirection
+							if not cfg.autofarm.enabled and not UserInputService:GetFocusedTextBox() then
+								local x = (UserInputService:IsKeyDown(Enum.KeyCode.D) and 1 or 0) - (UserInputService:IsKeyDown(Enum.KeyCode.A) and 1 or 0)
+								local z = (UserInputService:IsKeyDown(Enum.KeyCode.W) and 1 or 0) - (UserInputService:IsKeyDown(Enum.KeyCode.S) and 1 or 0)
+								local camera = workspace.CurrentCamera
+								if camera and (x ~= 0 or z ~= 0) then
+									local forward = Vector3.new(camera.CFrame.LookVector.X, 0, camera.CFrame.LookVector.Z)
+									local right = Vector3.new(camera.CFrame.RightVector.X, 0, camera.CFrame.RightVector.Z)
+									if forward.Magnitude > 0.01 and right.Magnitude > 0.01 then direction = forward.Unit * z + right.Unit * x end
+								end
+							end
 							local humanoidState = humanoid:GetState()
 							local onGround = humanoid.FloorMaterial ~= Enum.Material.Air
 							local canCorrect = humanoidState == Enum.HumanoidStateType.Running or humanoidState == Enum.HumanoidStateType.RunningNoPhysics
@@ -66025,10 +66036,20 @@ more accurate dodging]],
 							local desired = Vector3.new(direction.X, 0, direction.Z)
 							if desired.Magnitude <= 0.01 then return end
 							desired = desired.Unit
+							if not onGround then
+								local targetSpeed = math.max(humanoid.WalkSpeed, horizontal:Dot(desired))
+								local delta = desired * targetSpeed - horizontal
+								local change = math.min(delta.Magnitude, 300 * math.clamp(dt, 0, 0.05))
+								if delta.Magnitude > 0.01 then
+									local corrected = horizontal + delta.Unit * change
+									root.AssemblyLinearVelocity = Vector3.new(corrected.X, velocity.Y, corrected.Z)
+								end
+								return
+							end
 							local sideways = horizontal - desired * horizontal:Dot(desired)
 							local sidewaysSpeed = sideways.Magnitude
 							if sidewaysSpeed > 0.01 then
-								local reduction = math.min(sidewaysSpeed, (onGround and 360 or 220) * math.clamp(dt, 0, 0.05))
+								local reduction = math.min(sidewaysSpeed, 360 * math.clamp(dt, 0, 0.05))
 								local corrected = horizontal - sideways.Unit * reduction
 								root.AssemblyLinearVelocity = Vector3.new(corrected.X, velocity.Y, corrected.Z)
 							end
