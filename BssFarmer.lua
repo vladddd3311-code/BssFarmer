@@ -6239,11 +6239,12 @@ do
 				return
 			end
 
-			connections:Add("dupedtokens", DupedTokens.ChildAdded:Connect(function(child)
-				local FrontDecal = child:FindFirstChild("FrontDecal")
+			local function trackDupe(child)
+				local FrontDecal = child:FindFirstChild("FrontDecal") or child:WaitForChild("FrontDecal", 2)
+                if not tracked or child.Parent ~= DupedTokens or not FrontDecal then return end
 
 				if not FrontDecal or not (FrontDecal.Texture == "rbxassetid://1472425802" or FrontDecal.Texture == "rbxassetid://1472580249" or FrontDecal.Texture == "rbxassetid://1472532912" or FrontDecal.Texture == "rbxassetid://2032949183" or FrontDecal.Texture == "rbxassetid://1472491940" or FrontDecal.Texture == "rbxassetid://1489734171" or FrontDecal.Texture == "rbxassetid://1837410537") then
-					if not FrontDecal or FrontDecal.Texture ~= "http://www.roblox.com/asset/?id=5877939956" then
+					if not FrontDecal or string.match(FrontDecal.Texture, "%d+") ~= "5877939956" then
 						tracked.dupedtokens[child] = { decal = FrontDecal, time = os.clock() }
 					else
 						tracked.dupedsmiley[child] = os.clock()
@@ -6251,7 +6252,9 @@ do
 				else
 					tracked.dupedbear[child] = os.clock()
 				end
-			end))
+			end
+            connections:Add("dupedtokens", DupedTokens.ChildAdded:Connect(trackDupe))
+            for _, child in ipairs(DupedTokens:GetChildren()) do task.spawn(trackDupe, child) end
 
 			connections:Add("dupedtokens2", DupedTokens.ChildRemoved:Connect(function(child)
 				tracked.dupedbear[child] = nil
@@ -43089,7 +43092,7 @@ do
 		end,
 		DupedTokenSpawn = function(owner, tokenData)
 			local tokenEntry = { Name = true, ID = tokenData.ID, Position = tokenData.Pos, Icon = tokenData.Icon, Start = os.clock() }
-			local listName = owner.dupedmap[tokenData.Icon] or "dupedtokens"
+			local listName = string.match(tokenData.Icon or "", "%d+") == "5877939956" and "dupedsmiley" or owner.dupedmap[tokenData.Icon] or "dupedtokens"
 			tracked[listName][tokenData.ID] = tokenEntry
 			threadCount += 1
 
@@ -45229,6 +45232,8 @@ do
 
 		local function prioritySmiley(opts)
 			if not cfg.autofarm.prioritysmiley or opts.loot or opts.rbc then return nil end
+            if not connections:Get("dupedtokens") then watchDupedTokens(true) end
+            if not next(tracked.dupedsmiley) then return nil end
 			local function eligible(object)
 				if typeof(object) == "Instance" and not object.Parent then return false end
 				local pos = object.Position - Vector3.new(0, 10, 0)
@@ -50703,6 +50708,26 @@ do
 		end
 
 		local function walkOnto(targetObject, trackedKey)
+            if trackedKey == "dupedsmiley" then
+                local key = targetObject.Name == true and targetObject.ID or targetObject
+                local deadline = os.clock() + 6
+                local nextMove = 0
+                while tracked and tracked.dupedsmiley[key] and os.clock() < deadline do
+                    if state.stop or state.fasttween or getHumanoid().Health <= 0 then return end
+                    if typeof(key) == "Instance" and not key.Parent then break end
+                    if targetObject.Name == true and targetObject.ChargeStart and os.clock() - targetObject.ChargeStart >= 1 then
+                        tracked.dupedsmiley[key] = nil
+                        break
+                    end
+                    if os.clock() >= nextMove and distanceTo(targetObject.Position, true) > 1 then
+                        local pos = targetObject.Position
+                        farmMoveTo(Vector3.new(pos.X, getRootPart().Position.Y, pos.Z))
+                        nextMove = os.clock() + 0.15
+                    end
+                    RunService.Heartbeat:Wait()
+                end
+                return true
+            end
 			if distanceTo(targetObject.Position, true) > 4 then
 				farmMoveTo(targetObject.Position)
 			end
