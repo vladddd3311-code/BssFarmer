@@ -62964,70 +62964,10 @@ do
 			bodyCorner.Parent = body
 		end
 		if name == "Diamond Mask Shop" or name == "Demon Mask Shop" then
-			icon.Visible = false
-			local mask = Instance.new("Frame")
-			mask.Name = "MaskIllustration"
-			mask.AnchorPoint = Vector2.new(0.5, 0)
-			mask.Position = UDim2.fromScale(0.5, 0.06)
-			mask.Size = UDim2.fromOffset(20, 16)
-			mask.BackgroundColor3 = name == "Diamond Mask Shop" and Color3.fromRGB(103, 200, 255) or Color3.fromRGB(200, 55, 48)
-			mask.BorderSizePixel = 0
-			mask.ZIndex = dot.ZIndex + 1
-			mask.Parent = dot
-			local maskCorner = Instance.new("UICorner")
-			maskCorner.CornerRadius = UDim.new(0, 5)
-			maskCorner.Parent = mask
-			local maskStroke = Instance.new("UIStroke")
-			maskStroke.Color = name == "Diamond Mask Shop" and Color3.fromRGB(35, 105, 160) or Color3.fromRGB(101, 26, 24)
-			maskStroke.Thickness = 1.5
-			maskStroke.Parent = mask
-			for _, x in ipairs({4, 13}) do
-				local eye = Instance.new("Frame")
-				eye.Position = UDim2.fromOffset(x, 5)
-				eye.Size = UDim2.fromOffset(4, 4)
-				eye.BackgroundColor3 = Color3.fromRGB(26, 31, 45)
-				eye.BorderSizePixel = 0
-				eye.ZIndex = mask.ZIndex + 1
-				eye.Parent = mask
-				local eyeCorner = Instance.new("UICorner")
-				eyeCorner.CornerRadius = UDim.new(1, 0)
-				eyeCorner.Parent = eye
-			end
-			local viewport = Instance.new("ViewportFrame")
-			viewport.Name = "DiamondMaskPreview"
-			viewport.BackgroundTransparency = 1
-			viewport.Size = UDim2.fromOffset(20, 20)
-			viewport.Position = UDim2.new(0.5, -10, 0, 1)
-			viewport.ZIndex = dot.ZIndex + 1
-			viewport.Parent = dot
-			task.spawn(function()
-				local previewOk = pcall(function()
-					local source
-					for _, container in ipairs({workspace, ReplicatedStorage}) do
-						for _, item in ipairs(container:GetDescendants()) do
-							local wanted = name == "Diamond Mask Shop" and "diamondmask" or "demonmask"
-							if (item:IsA("Model") or item:IsA("BasePart")) and item.Name:lower():gsub("[%s_%-]", "") == wanted then source = item; break end
-						end
-						if source then break end
-					end
-					if not source then return end
-					local copy = source:Clone()
-					for _, child in ipairs(copy:GetDescendants()) do if child:IsA("LuaSourceContainer") then child:Destroy() end end
-					local model = Instance.new("WorldModel")
-					model.Parent = viewport
-					copy.Parent = model
-					local frame, extent
-					if copy:IsA("Model") then frame, extent = copy:GetBoundingBox() else frame, extent = copy.CFrame, copy.Size end
-					local camera = Instance.new("Camera")
-					camera.FieldOfView = 35
-					local distance = math.max(extent.X, extent.Y, extent.Z, 1) * 2.8
-					camera.CFrame = CFrame.lookAt(frame.Position + Vector3.new(distance, distance * 0.3, distance), frame.Position)
-					camera.Parent = viewport
-					viewport.CurrentCamera = camera
-					icon.Visible = false
-					mask.Visible = false
-				end)
-			end)
+			local assetId = name == "Diamond Mask Shop" and "95876878840382" or "136828513853129"
+			icon.Image = "rbxthumb://type=Asset&id=" .. assetId .. "&w=150&h=150"
+			icon.ImageColor3 = Color3.new(1, 1, 1)
+			icon.ScaleType = Enum.ScaleType.Fit
 		end
 		local corner = Instance.new("UICorner")
 		corner.CornerRadius = UDim.new(0, 5)
@@ -63157,19 +63097,96 @@ do
 	local playerMarker = marker(Color3.fromRGB(100, 190, 255), "Player")
 	local targetMarker = marker(Color3.fromRGB(255, 105, 105), "Target")
 	local selected
+	local menu = Instance.new("Frame")
+	menu.Name = "PlaceMenu"
+	menu.BackgroundColor3 = Color3.fromRGB(22, 32, 49)
+	menu.BorderSizePixel = 0
+	menu.Size = UDim2.fromOffset(170, 1)
+	menu.Visible = false
+	menu.ZIndex = 30
+	menu.Parent = map
+	local menuCorner = Instance.new("UICorner")
+	menuCorner.CornerRadius = UDim.new(0, 7)
+	menuCorner.Parent = menu
+	local function stopAutoForTravel()
+		if cfg.autofarm.enabled and controls.Autofarm then controls.Autofarm.Set(false) end
+		if cfg.vars.movement ~= "Tween" then
+			if not controls.Movement then ui.Notify("Minimap", "Movement settings are not ready."); return false end
+			controls.Movement.Set("Tween")
+		end
+		return true
+	end
+	local function flyToPlace(place)
+		if state.tweennoclip then ui.Notify("Minimap", "A flight is already in progress."); return end
+		if not stopAutoForTravel() then return end
+		selected = place.position + Vector3.new(0, 5, 0)
+		targetMarker.Position = place.dot.Position + UDim2.fromOffset(0, -22)
+		targetMarker.Visible = true
+		hint.Text = "Target: " .. place.name
+		task.spawn(function()
+			local ok, err = pcall(tweenTo, selected)
+			if not ok then warn("[Minimap] Flight failed: " .. tostring(err)); ui.Notify("Minimap", "Flight failed; see console.") end
+		end)
+	end
+	local function showMenu(place, input)
+		for _, child in ipairs(menu:GetChildren()) do if child:IsA("TextButton") then child:Destroy() end end
+		local count = 0
+		local function action(title, callback)
+			local button = Instance.new("TextButton")
+			button.BackgroundTransparency = 1
+			button.Position = UDim2.fromOffset(0, count * 30)
+			button.Size = UDim2.new(1, 0, 0, 30)
+			button.Text = "  " .. title
+			button.TextXAlignment = Enum.TextXAlignment.Left
+			button.TextColor3 = Color3.fromRGB(235, 242, 255)
+			button.Font = Enum.Font.Gotham
+			button.TextSize = 11
+			button.ZIndex = 31
+			button.Parent = menu
+			button.MouseButton1Click:Connect(function() menu.Visible = false; callback() end)
+			count += 1
+		end
+		action("Fly here", function() flyToPlace(place) end)
+		if workspace.FlowerZones:FindFirstChild(place.name) then
+			action("Farm this field", function()
+				if not controls.Field or not controls.Autofarm then ui.Notify("Minimap", "Farming settings are not ready."); return end
+				if not availableFields[place.name] then ui.Notify("Minimap", "This field is not available yet."); return end
+				controls.Field.Set(place.name)
+				if state.stop and controls["Stop Everything"] then controls["Stop Everything"].Set(false) end
+				controls.Autofarm.Set(true)
+				ui.Notify("Minimap", "Farming: " .. place.name)
+			end)
+		end
+		local maskName = place.name == "Diamond Mask Shop" and "Diamond Mask" or place.name == "Demon Mask Shop" and "Demon Mask"
+		if maskName then
+			action("Equip " .. maskName, function()
+				local ok, owned = pcall(function() return table.find(gameApi:Cache("Accessories"), maskName) ~= nil end)
+				if not ok or not owned then ui.Notify("Minimap", "You do not own " .. maskName .. "."); return end
+				if state.tweennoclip then ui.Notify("Minimap", "A flight is already in progress."); return end
+				if not stopAutoForTravel() then return end
+				task.spawn(function()
+					local success, err = pcall(equipAccessory, maskName)
+					if not success then warn("[Minimap] Equip failed: " .. tostring(err)); ui.Notify("Minimap", "Could not equip " .. maskName .. ".") end
+				end)
+			end)
+		end
+		menu.Size = UDim2.fromOffset(170, count * 30)
+		local x = math.clamp(input.Position.X - map.AbsolutePosition.X, 0, math.max(0, map.AbsoluteSize.X - 170))
+		local y = math.clamp(input.Position.Y - map.AbsolutePosition.Y, 0, math.max(0, map.AbsoluteSize.Y - count * 30))
+		menu.Position = UDim2.fromOffset(x, y)
+		menu.Visible = true
+	end
 	map.InputBegan:Connect(function(input)
-		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.MouseButton2 and input.UserInputType ~= Enum.UserInputType.Touch then return end
 		if map.AbsoluteSize.X <= 0 or map.AbsoluteSize.Y <= 0 then return end
 		local picked
 		for _, place in ipairs(places) do
 			local pos, size = place.dot.AbsolutePosition, place.dot.AbsoluteSize
 			if input.Position.X >= pos.X and input.Position.X <= pos.X + size.X and input.Position.Y >= pos.Y and input.Position.Y <= pos.Y + size.Y then picked = place; break end
 		end
-		if not picked then ui.Notify("Minimap", "Select a field, shop, hive or planter."); return end
-		selected = picked.position + Vector3.new(0, 5, 0)
-		targetMarker.Position = picked.dot.Position + UDim2.fromOffset(0, -22)
-		targetMarker.Visible = true
-		hint.Text = "Target: " .. picked.name
+		if not picked then menu.Visible = false; return end
+		if input.UserInputType == Enum.UserInputType.MouseButton2 then showMenu(picked, input)
+		else menu.Visible = false; flyToPlace(picked) end
 	end)
 	mapFolder.AddButton("Fly to point", function()
 		if not selected then ui.Notify("Minimap", "Select a point on the map first."); return end
@@ -63482,6 +63499,7 @@ do
 						stopMovement()
 					end
 				end, "autofarm", "enabled")
+				controls.Autofarm = idleAutofarmControl
                 _G.BssFarmerIdleBridge = {
                     SetIdle = function(enabled)
                         controls["Stop Everything"].Set(not enabled)
@@ -65633,6 +65651,7 @@ more accurate dodging]],
 						end
 					end
 				end, "vars", "movement", { Width = 250 })
+				controls.Movement = Movement2
 
 				if cfg.vars.movement == "Tween" then
 					cfg.vars.cannon = false
