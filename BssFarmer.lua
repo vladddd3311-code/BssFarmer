@@ -63022,12 +63022,46 @@ do
 			addPlace(displayName, position, Color3.fromRGB(255, 206, 105), 9)
 		end
 	end
+	local function previewPart(place, source)
+		if not source or not source:IsA("BasePart") then return end
+		local ok, copy = pcall(function() return source:Clone() end)
+		if not ok or not copy then return end
+		for _, child in ipairs(copy:GetDescendants()) do
+			if child:IsA("LuaSourceContainer") or child:IsA("JointInstance") or child:IsA("Constraint") or child:IsA("BillboardGui") then child:Destroy() end
+		end
+		copy.Anchored = true
+		local view = Instance.new("ViewportFrame")
+		view.Name = "GameObjectPreview"
+		view.BackgroundTransparency = 1
+		view.AnchorPoint = Vector2.new(0.5, 0)
+		view.Position = UDim2.fromScale(0.5, 0.03)
+		view.Size = UDim2.fromOffset(22, 18)
+		view.Ambient = Color3.fromRGB(200, 200, 200)
+		view.LightColor = Color3.new(1, 1, 1)
+		view.ZIndex = place.dot.ZIndex + 2
+		view.Parent = place.dot
+		local world = Instance.new("WorldModel")
+		world.Parent = view
+		copy.Parent = world
+		local camera = Instance.new("Camera")
+		camera.FieldOfView = 35
+		local distance = math.max(copy.Size.X, copy.Size.Y, copy.Size.Z, 1) * 2.8
+		local target = copy.Position
+		camera.CFrame = CFrame.lookAt((copy.CFrame * CFrame.new(0, 0, -distance)).Position, target)
+		camera.Parent = view
+		view.CurrentCamera = camera
+		place.dot.PlaceIcon.Visible = false
+	end
 	local honeycombs = workspace:FindFirstChild("Honeycombs")
 	if honeycombs then
 		for _, hive in ipairs(honeycombs:GetChildren()) do
 			local anchor = hive:FindFirstChild("patharrow")
 			anchor = anchor and anchor:FindFirstChild("Base")
-			if anchor and anchor:IsA("BasePart") then addPlace(hive.Name, anchor.Position, Color3.fromRGB(199, 155, 255), 8) end
+			if anchor and anchor:IsA("BasePart") then
+				addPlace(hive.Name, anchor.Position, Color3.fromRGB(199, 155, 255), 8)
+				local part = hive:FindFirstChild("Honeycomb", true) or hive:FindFirstChild("Hive", true)
+				if part and part:IsA("BasePart") then previewPart(places[#places], part) end
+			end
 		end
 	end
 	local npcs = workspace:FindFirstChild("NPCs")
@@ -63039,6 +63073,8 @@ do
 					addPlace(npc.Name, platform.Position, Color3.fromRGB(225, 202, 160), 10)
 					places[#places].bear = true
 					places[#places].dot.BackgroundColor3 = Color3.fromRGB(202, 158, 109)
+					local head = npc:FindFirstChild("Head", true)
+					if head and head:IsA("BasePart") then previewPart(places[#places], head) end
 				end
 			end
 		end
@@ -63124,7 +63160,10 @@ do
 	menuCorner.CornerRadius = UDim.new(0, 7)
 	menuCorner.Parent = menu
 	local function stopAutoForTravel()
-		if cfg.autofarm.enabled and controls.Autofarm then controls.Autofarm.Set(false) end
+		if cfg.autofarm.enabled then
+			ui.Notify("Minimap", "Disable autofarm before flying.")
+			return false
+		end
 		if cfg.vars.movement ~= "Tween" then
 			if not controls.Movement then ui.Notify("Minimap", "Movement settings are not ready."); return false end
 			controls.Movement.Set("Tween")
