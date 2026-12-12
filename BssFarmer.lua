@@ -5180,7 +5180,8 @@ do
 		quests = ui.AddTab("Quests", "rbxassetid://10709781824", true),
 		planters = ui.AddTab("Planters", "rbxassetid://10747362748", true),
 		toys = ui.AddTab("Toys", "rbxassetid://10747361919", true),
-		minimap = ui.AddTab("Minimap", "rbxassetid://10734950309", false),
+		looted = ui.AddTab("Looted", "rbxassetid://10747361919", false),
+        minimap = ui.AddTab("Minimap", "rbxassetid://10734950309", false),
 		rbc = ui.AddTab("RBC", "http://www.roblox.com/asset/?id=113324128574355", true),
 	
 		config = ui.AddTab("Config", "rbxassetid://10734950309", true),
@@ -63743,6 +63744,103 @@ do
 	end))
 	mapFolder.Toggle(true, true)
 	mapFolder.Refresh()
+end
+
+do
+    local folder = controls.looted.AddFolder("Session loot")
+    folder.Root.Parent.Size = UDim2.new(1, -8, 0, 0)
+    local summary = folder.AddLabel("Reading inventory...")
+    local grid = Instance.new("Frame")
+    grid.BackgroundTransparency = 1
+    grid.Size = UDim2.new(1, -8, 0, 1)
+    grid.Parent = folder.Container
+    local layout = Instance.new("UIGridLayout")
+    layout.CellSize = UDim2.new(1/3, -5, 0, 58)
+    layout.CellPadding = UDim2.fromOffset(6, 6)
+    layout.SortOrder = Enum.SortOrder.Name
+    layout.Parent = grid
+    local records, definitions, ready = {}, {}, false
+    local function card(key)
+        local def = definitions[key] or {}
+        local name = tostring(def.DisplayName or def.Name or key)
+        local frame = Instance.new("Frame")
+        frame.Name = name
+        frame.BackgroundColor3 = Color3.fromRGB(26, 37, 52)
+        frame.BorderSizePixel = 0
+        frame.Parent = grid
+        Instance.new("UICorner", frame).CornerRadius = UDim.new(0, 8)
+        local icon = Instance.new("ImageLabel", frame)
+        icon.BackgroundTransparency = 1
+        icon.Size = UDim2.fromOffset(38, 38)
+        icon.Position = UDim2.fromOffset(5, 10)
+        icon.ScaleType = Enum.ScaleType.Fit
+        local image = def.Icon or def.Image or def.IconId or def.ImageId or def.Texture
+        if typeof(image) == "Instance" then image = image:IsA("Decal") and image.Texture or (image:IsA("ImageLabel") and image.Image or "") end
+        local url = tostring(image or "")
+        icon.Image = url:match("^%d+$") and "rbxassetid://" .. url or url
+        local title = summary:Clone()
+        title.Position = UDim2.fromOffset(47, 4)
+        title.Size = UDim2.new(1, -52, 0, 29)
+        title.Text = name
+        title.TextColor3 = Color3.fromRGB(235, 241, 255)
+        title.TextWrapped = true
+        title.TextScaled = true
+        title.TextXAlignment = Enum.TextXAlignment.Left
+        Instance.new("UITextSizeConstraint", title).MaxTextSize = 13
+        title.Parent = frame
+        local amount = title:Clone()
+        amount.Position = UDim2.fromOffset(47, 34)
+        amount.Size = UDim2.new(1, -52, 0, 19)
+        amount.TextColor3 = Color3.fromRGB(114, 231, 176)
+        amount.Parent = frame
+        return amount
+    end
+    local function updateLoot()
+        local eggs = gameApi:Cache("Eggs")
+        if type(eggs) ~= "table" or not next(eggs) then return end
+        local totals = gameApi:Cache("Totals")
+        local received = totals and totals.EggsReceived or {}
+        local keys = {}
+        for k in pairs(eggs) do keys[k] = true end
+        for k in pairs(received) do keys[k] = true end
+        for k in pairs(records) do keys[k] = true end
+        local count, kinds = 0, 0
+        for key in pairs(keys) do
+            local stock = tonumber(eggs[key]) or 0
+            local lifetime = tonumber(received[key]) or 0
+            local r = records[key]
+            if not r then
+                r = {last = ready and 0 or stock, base = ready and 0 or lifetime, gains = 0, amount = 0}
+                records[key] = r
+            end
+            r.gains += math.max(0, stock - r.last)
+            r.last = stock
+            r.amount = math.max(r.amount, r.gains, lifetime - r.base)
+            if r.amount > 0 then
+                kinds += 1
+                count += r.amount
+                if not r.label then r.label = card(key) end
+                r.label.Text = "+" .. tostring(r.amount)
+            end
+        end
+        ready = true
+        summary.Text = kinds == 0 and "Waiting for loot..." or (tostring(count) .. " items   /   " .. tostring(kinds) .. " types")
+        local height = math.max(1, math.ceil(kinds / 3) * 64)
+        if grid.Size.Y.Offset ~= height then
+            grid.Size = UDim2.new(1, -8, 0, height)
+            folder.Refresh()
+        end
+    end
+    folder.Toggle(true, true)
+    folder.Refresh()
+    threads:Add("SessionLoot", function()
+        local ok, defs = pcall(function() return secureCall(gameApi.EggTypes) end)
+        if ok and type(defs) == "table" then definitions = defs end
+        repeat
+            local success = pcall(updateLoot)
+            if not success then summary.Text = "Inventory unavailable - retrying..." end
+        until not task.wait(1) or not tracked
+    end)
 end
 
 do
