@@ -1008,6 +1008,7 @@ stopMovement = function()
 	if humanoid.health ~= 0 then
 		local rootPart = getRootPart()
 		humanoid:MoveTo(rootPart.Position)
+		local wasTweening = state.tweennoclip ~= nil
 		if state.tweennoclip then
 			state.tweennoclip:Disconnect()
 			state.tweennoclip = nil
@@ -1017,6 +1018,10 @@ stopMovement = function()
 				if part.Parent then part.CanCollide = true end
 			end
 			state.tweencollisions = nil
+		end
+		if wasTweening and cfg.vars.antiglide then
+			local velocity = rootPart.AssemblyLinearVelocity
+			rootPart.AssemblyLinearVelocity = Vector3.new(0, velocity.Y, 0)
 		end
 
 		if cfg.vars.movement ~= "Tween" then
@@ -63183,7 +63188,8 @@ do
 		limit.MinTextSize = 5
 		limit.MaxTextSize = 11
 		limit.Parent = label
-		table.insert(places, { name = name, dot = dot, position = position })
+		local category = size == 7 and "Fields" or size == 8 and "Hives" or size == 10 and "Bears" or ui.planterImages[name] and "Planters" or "Shops"
+		table.insert(places, { name = name, dot = dot, position = position, category = category })
 	end
 	if zones then
 		for _, zone in ipairs(zones:GetChildren()) do
@@ -63286,27 +63292,50 @@ do
 	caption.Text = "BEE SWARM  /  WORLD MAP"
 	caption.ZIndex = 5
 	caption.Parent = map
+	local sectionNames = { "Fields", "Shops", "Planters", "Hives", "Bears" }
+	local sectionHeaders = {}
+	for _, section in ipairs(sectionNames) do
+		local header = Instance.new("TextLabel")
+		header.Name = "MapSection"
+		header.BackgroundTransparency = 1
+		header.Size = UDim2.new(1, -20, 0, 22)
+		header.TextXAlignment = Enum.TextXAlignment.Left
+		header.TextColor3 = Color3.fromRGB(203, 224, 237)
+		header.Font = Enum.Font.GothamBold
+		header.TextSize = 12
+		header.ZIndex = 5
+		header.Parent = map
+		sectionHeaders[section] = header
+	end
 	local function layoutPlaces()
 		local width, height = map.AbsoluteSize.X, map.AbsoluteSize.Y
 		if width < 100 or height < 100 then return end
 		table.sort(places, function(a, b)
-			if (a.bear == true) ~= (b.bear == true) then return b.bear == true end
-			if a.bear and b.bear then return a.name < b.name end
-			if a.position.Z ~= b.position.Z then return a.position.Z < b.position.Z end
 			return a.name < b.name
 		end)
 		local columns = math.max(2, math.floor((width - 20) / 90))
 		local cellWidth = (width - 20) / columns
-		local rows = math.ceil(#places / columns)
-		local neededHeight = math.max(400, 48 + rows * 68)
+		local y = 40
+		for _, section in ipairs(sectionNames) do
+			local group = {}
+			for _, place in ipairs(places) do
+				if place.category == section then table.insert(group, place) end
+			end
+			local header = sectionHeaders[section]
+			header.Position = UDim2.fromOffset(10, y)
+			header.Text = section .. (section == "Planters" and #group == 0 and "  —  none detected" or "")
+			y += 26
+			for index, place in ipairs(group) do
+				local col, row = (index - 1) % columns, math.floor((index - 1) / columns)
+				place.dot.Size = UDim2.fromOffset(math.min(80, cellWidth - 8), 52)
+				place.dot.Position = UDim2.fromOffset(10 + (col + 0.5) * cellWidth, y + row * 68 + 26)
+			end
+			y += math.ceil(#group / columns) * 68 + 8
+		end
+		local neededHeight = math.max(400, y + 8)
 		if map.Size.Y.Offset ~= neededHeight then
 			map.Size = UDim2.new(1, -8, 0, neededHeight)
 			mapFolder.Refresh()
-		end
-		for index, place in ipairs(places) do
-			local col, row = (index - 1) % columns, math.floor((index - 1) / columns)
-			place.dot.Size = UDim2.fromOffset(math.min(80, cellWidth - 8), 52)
-			place.dot.Position = UDim2.fromOffset(10 + (col + 0.5) * cellWidth, 48 + row * 68 + 26)
 		end
 	end
 	map.InputChanged:Connect(function(input)
@@ -65978,6 +66007,7 @@ more accurate dodging]],
 					if not enabled then
 						connections:Cancel("antiglide")
 					elseif not connections:Get("antiglide") then
+						local idleSince = nil
 						connections:Add("antiglide", RunService.Heartbeat:Connect(function()
 							local character = localPlayer.Character
 							local humanoid = character and character:FindFirstChildOfClass("Humanoid")
@@ -65990,14 +66020,16 @@ more accurate dodging]],
 							local isTweening = state.tweennoclip ~= nil
 							local alignment = isTweening and root:FindFirstChildOfClass("AlignPosition")
 							if isTweening then
+								idleSince = nil
 								if not alignment then return end
 								direction = alignment.Position - root.Position
-								if Vector3.new(direction.X, 0, direction.Z).Magnitude < 8 then return end
+								if Vector3.new(direction.X, 0, direction.Z).Magnitude < 3 then return end
 							elseif root:FindFirstChildOfClass("AlignPosition") then
 								return
 							end
 							local horizontal = Vector3.new(velocity.X, 0, velocity.Z)
 							if direction.Magnitude > 0.01 then
+								idleSince = nil
 								local desired = Vector3.new(direction.X, 0, direction.Z)
 								if desired.Magnitude > 0.01 then
 									local speed = horizontal.Magnitude
@@ -66009,8 +66041,13 @@ more accurate dodging]],
 									end
 									root.AssemblyLinearVelocity = Vector3.new(corrected.X, velocity.Y, corrected.Z)
 								end
-							elseif not cfg.autofarm.enabled and humanoid.FloorMaterial ~= Enum.Material.Air and horizontal.Magnitude > 0.01 then
-								root.AssemblyLinearVelocity = Vector3.new(0, velocity.Y, 0)
+							elseif humanoid.FloorMaterial ~= Enum.Material.Air and horizontal.Magnitude > 0.01 then
+								idleSince = idleSince or os.clock()
+								if not cfg.autofarm.enabled or os.clock() - idleSince >= 0.2 then
+									root.AssemblyLinearVelocity = Vector3.new(0, velocity.Y, 0)
+								end
+							else
+								idleSince = nil
 							end
 						end))
 					end
