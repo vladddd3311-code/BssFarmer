@@ -62929,7 +62929,70 @@ do
 		icon.Image = originalImage or (size == 7 and "rbxassetid://10723407389" or size == 8 and "rbxassetid://10734950309" or "rbxassetid://10747361919")
 		icon.ZIndex = dot.ZIndex + 1
 		icon.Parent = dot
+		if size == 9 and not originalImage and name ~= "Diamond Mask Shop" and name ~= "Demon Mask Shop" then
+			icon.Visible = false
+			local basket = Instance.new("Frame")
+			basket.Name = "ShopBasket"
+			basket.AnchorPoint = Vector2.new(0.5, 0)
+			basket.Position = UDim2.fromScale(0.5, 0.04)
+			basket.Size = UDim2.fromOffset(18, 17)
+			basket.BackgroundTransparency = 1
+			basket.ZIndex = dot.ZIndex + 1
+			basket.Parent = dot
+			local handle = Instance.new("Frame")
+			handle.Position = UDim2.fromOffset(5, 0)
+			handle.Size = UDim2.fromOffset(8, 8)
+			handle.BackgroundTransparency = 1
+			handle.ZIndex = basket.ZIndex
+			handle.Parent = basket
+			local handleStroke = Instance.new("UIStroke")
+			handleStroke.Color = Color3.fromRGB(79, 51, 24)
+			handleStroke.Thickness = 2
+			handleStroke.Parent = handle
+			local handleCorner = Instance.new("UICorner")
+			handleCorner.CornerRadius = UDim.new(0, 4)
+			handleCorner.Parent = handle
+			local body = Instance.new("Frame")
+			body.Position = UDim2.fromOffset(2, 6)
+			body.Size = UDim2.fromOffset(14, 10)
+			body.BackgroundColor3 = Color3.fromRGB(110, 67, 26)
+			body.BorderSizePixel = 0
+			body.ZIndex = basket.ZIndex + 1
+			body.Parent = basket
+			local bodyCorner = Instance.new("UICorner")
+			bodyCorner.CornerRadius = UDim.new(0, 3)
+			bodyCorner.Parent = body
+		end
 		if name == "Diamond Mask Shop" or name == "Demon Mask Shop" then
+			icon.Visible = false
+			local mask = Instance.new("Frame")
+			mask.Name = "MaskIllustration"
+			mask.AnchorPoint = Vector2.new(0.5, 0)
+			mask.Position = UDim2.fromScale(0.5, 0.06)
+			mask.Size = UDim2.fromOffset(20, 16)
+			mask.BackgroundColor3 = name == "Diamond Mask Shop" and Color3.fromRGB(103, 200, 255) or Color3.fromRGB(200, 55, 48)
+			mask.BorderSizePixel = 0
+			mask.ZIndex = dot.ZIndex + 1
+			mask.Parent = dot
+			local maskCorner = Instance.new("UICorner")
+			maskCorner.CornerRadius = UDim.new(0, 5)
+			maskCorner.Parent = mask
+			local maskStroke = Instance.new("UIStroke")
+			maskStroke.Color = name == "Diamond Mask Shop" and Color3.fromRGB(35, 105, 160) or Color3.fromRGB(101, 26, 24)
+			maskStroke.Thickness = 1.5
+			maskStroke.Parent = mask
+			for _, x in ipairs({4, 13}) do
+				local eye = Instance.new("Frame")
+				eye.Position = UDim2.fromOffset(x, 5)
+				eye.Size = UDim2.fromOffset(4, 4)
+				eye.BackgroundColor3 = Color3.fromRGB(26, 31, 45)
+				eye.BorderSizePixel = 0
+				eye.ZIndex = mask.ZIndex + 1
+				eye.Parent = mask
+				local eyeCorner = Instance.new("UICorner")
+				eyeCorner.CornerRadius = UDim.new(1, 0)
+				eyeCorner.Parent = eye
+			end
 			local viewport = Instance.new("ViewportFrame")
 			viewport.Name = "DiamondMaskPreview"
 			viewport.BackgroundTransparency = 1
@@ -62962,6 +63025,7 @@ do
 					camera.Parent = viewport
 					viewport.CurrentCamera = camera
 					icon.Visible = false
+					mask.Visible = false
 				end)
 			end)
 		end
