@@ -5047,6 +5047,7 @@ do
 		local function color(a) return Color3.new(a[1],a[2],a[3]) end
 		local function paint(obj)
 			if protected[obj] then return end
+			if obj.Name == "WorldMap" or obj:FindFirstAncestor("WorldMap") then return end
 			-- Switch colors indicate state and must not be overwritten by the theme.
 			if obj:IsA("TextButton") and obj.Name=="Switch" then return end
 			if obj:IsA("TextLabel") or obj:IsA("TextButton") or obj:IsA("TextBox") then obj.TextColor3=color(theme.text) end
@@ -62825,14 +62826,35 @@ end)
 do
 	local mapFolder = controls.minimap.AddFolder("World map")
 	mapFolder.Root.Parent.Size = UDim2.new(1, -8, 0, 0)
-	local hint = mapFolder.AddLabel("Schematic: select a point, then press Fly. Disable autofarm first.")
+	local hint = mapFolder.AddLabel("Green: fields   |   Gold: shops   |   Purple: hives   |   Blue: you")
 	local map = Instance.new("TextButton")
 	map.Name = "WorldMap"
 	map.Text = ""
 	map.AutoButtonColor = false
 	map.ClipsDescendants = true
-	map.Size = UDim2.new(1, -8, 0, 330)
+	map.Size = UDim2.new(1, -8, 0, 430)
+	map.BackgroundColor3 = Color3.fromRGB(16, 31, 40)
+	map.BorderSizePixel = 0
 	map.Parent = mapFolder.Container
+	local mapRound = Instance.new("UICorner")
+	mapRound.CornerRadius = UDim.new(0, 10)
+	mapRound.Parent = map
+	local outline = Instance.new("UIStroke")
+	outline.Color = Color3.fromRGB(67, 104, 111)
+	outline.Transparency = 0.35
+	outline.Parent = map
+	for i = 1, 9 do
+		for _, vertical in ipairs({true, false}) do
+			local line = Instance.new("Frame")
+			line.Name = "Grid"
+			line.BorderSizePixel = 0
+			line.BackgroundColor3 = Color3.fromRGB(122, 165, 159)
+			line.BackgroundTransparency = 0.9
+			line.Size = vertical and UDim2.new(0, 1, 1, 0) or UDim2.new(1, 0, 0, 1)
+			line.Position = vertical and UDim2.fromScale(i / 10, 0) or UDim2.fromScale(0, i / 10)
+			line.Parent = map
+		end
+	end
 	local bounds = { minX = -500, maxX = 500, minZ = -500, maxZ = 500 }
 	local zones = workspace:FindFirstChild("FlowerZones")
 	if zones then
@@ -62845,28 +62867,88 @@ do
 			end
 		end
 	end
+	for _, position in pairs(locations) do
+		if typeof(position) == "Vector3" and math.abs(position.X) < 3000 and math.abs(position.Z) < 3000 and math.abs(position.Y) < 3000 then
+			bounds.minX = math.min(bounds.minX, position.X - 100)
+			bounds.maxX = math.max(bounds.maxX, position.X + 100)
+			bounds.minZ = math.min(bounds.minZ, position.Z - 100)
+			bounds.maxZ = math.max(bounds.maxZ, position.Z + 100)
+		end
+	end
 	local function mapPosition(position)
 		return UDim2.fromScale((position.X - bounds.minX) / (bounds.maxX - bounds.minX), (position.Z - bounds.minZ) / (bounds.maxZ - bounds.minZ))
+	end
+	local places = {}
+	local function addPlace(name, position, color, size)
+		local dot = Instance.new("Frame")
+		dot.Name = "Place"
+		dot.AnchorPoint = Vector2.new(0.5, 0.5)
+		dot.Position = mapPosition(position)
+		dot.Size = UDim2.fromOffset(size, size)
+		dot.BorderSizePixel = 0
+		dot.BackgroundColor3 = color
+		dot.ZIndex = 3
+		dot.Parent = map
+		local corner = Instance.new("UICorner")
+		corner.CornerRadius = UDim.new(1, 0)
+		corner.Parent = dot
+		table.insert(places, { name = name, dot = dot })
 	end
 	if zones then
 		for _, zone in ipairs(zones:GetChildren()) do
 			if zone:IsA("BasePart") and zone.Position.X >= bounds.minX and zone.Position.X <= bounds.maxX and zone.Position.Z >= bounds.minZ and zone.Position.Z <= bounds.maxZ then
-				local label = Instance.new("TextLabel")
-				label.Name = "Field"
-				label.AnchorPoint = Vector2.new(0.5, 0.5)
-				label.Position = mapPosition(zone.Position)
-				label.Size = UDim2.fromOffset(68, 18)
-				label.BackgroundColor3 = Color3.fromRGB(58, 108, 79)
-				label.BackgroundTransparency = 0.15
-				label.TextColor3 = Color3.new(1, 1, 1)
-				label.TextSize = 9
-				label.Font = Enum.Font.Gotham
-				label.TextTruncate = Enum.TextTruncate.AtEnd
-				label.Text = zone.Name:gsub(" Field$", "")
-				label.Parent = map
+				local patch = Instance.new("Frame")
+				patch.Name = "FieldArea"
+				patch.AnchorPoint = Vector2.new(0.5, 0.5)
+				patch.Position = mapPosition(zone.Position)
+				patch.Size = UDim2.fromScale(math.clamp(zone.Size.X / (bounds.maxX - bounds.minX), 0.02, 0.16), math.clamp(zone.Size.Z / (bounds.maxZ - bounds.minZ), 0.02, 0.16))
+				patch.BackgroundColor3 = Color3.fromRGB(52, 122, 96)
+				patch.BackgroundTransparency = 0.4
+				patch.BorderSizePixel = 0
+				patch.Parent = map
+				local corner = Instance.new("UICorner")
+				corner.CornerRadius = UDim.new(0, 5)
+				corner.Parent = patch
+				addPlace(zone.Name, zone.Position, Color3.fromRGB(105, 225, 162), 7)
 			end
 		end
 	end
+	for name, position in pairs(locations) do
+		if typeof(position) == "Vector3" and (name:find("Shop") or name == "BlueHQ" or name == "RedHQ" or name == "Mountaintop" or name == "BadgeBearersGuild" or name == "Ace") and math.abs(position.Y) < 3000 then
+			addPlace(name, position, Color3.fromRGB(255, 206, 105), 9)
+		end
+	end
+	local honeycombs = workspace:FindFirstChild("Honeycombs")
+	if honeycombs then
+		for _, hive in ipairs(honeycombs:GetChildren()) do
+			local anchor = hive:FindFirstChild("patharrow")
+			anchor = anchor and anchor:FindFirstChild("Base")
+			if anchor and anchor:IsA("BasePart") then addPlace(hive.Name, anchor.Position, Color3.fromRGB(199, 155, 255), 8) end
+		end
+	end
+	local caption = Instance.new("TextLabel")
+	caption.Name = "MapCaption"
+	caption.Position = UDim2.fromOffset(10, 8)
+	caption.Size = UDim2.new(1, -20, 0, 22)
+	caption.BackgroundTransparency = 1
+	caption.TextXAlignment = Enum.TextXAlignment.Left
+	caption.TextColor3 = Color3.fromRGB(220, 239, 230)
+	caption.TextSize = 12
+	caption.Font = Enum.Font.GothamSemibold
+	caption.Text = "WORLD MAP  /  Hover over a marker"
+	caption.ZIndex = 5
+	caption.Parent = map
+	map.InputChanged:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseMovement then return end
+		local nearest, best = nil, 14
+		for _, place in ipairs(places) do
+			local center = place.dot.AbsolutePosition + place.dot.AbsoluteSize / 2
+			local distance = (Vector2.new(input.Position.X, input.Position.Y) - center).Magnitude
+			if distance < best then nearest, best = place.name, distance end
+		end
+		caption.Text = nearest or "WORLD MAP  /  Hover over a marker"
+	end)
+	task.defer(function() if map.Parent then map.BackgroundColor3 = Color3.fromRGB(16, 31, 40); map.BackgroundTransparency = 0 end end)
 	local function marker(color, name)
 		local dot = Instance.new("Frame")
 		dot.Name = name
