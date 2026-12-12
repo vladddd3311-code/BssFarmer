@@ -83,6 +83,8 @@ local cfg = {
 		autoguidingstar = false,
 		guidingfieldblacklist = false,
 		smileytime = 4,
+		prioritysmiley = false,
+		smileyminimumdupes = 1,
 		farmcombococonuts = true,
 		combofield = false,
 		comboamount = 0,
@@ -6227,7 +6229,7 @@ do
 
 	watchDupedTokens = function(enable)
 		if not enable or connections:Get("dupedtokens") then
-			if not enable and not cfg.autoquest.dupedtokens and not cfg.autofarm.farmdupedtokens then
+			if not enable and not cfg.autoquest.dupedtokens and not cfg.autofarm.farmdupedtokens and not cfg.autofarm.prioritysmiley then
 				connections:Cancel("dupedtokens")
 				connections:Cancel("dupedtokens2")
 			end
@@ -45179,7 +45181,41 @@ do
 			["rbxassetid://1442863423"] = "Blue Boost",
 		}
 
+		local function prioritySmiley(opts)
+			if not cfg.autofarm.prioritysmiley or opts.loot or opts.rbc then return nil end
+			local function eligible(object)
+				if typeof(object) == "Instance" and not object.Parent then return false end
+				local pos = object.Position - Vector3.new(0, 10, 0)
+				local field = getFieldAt(pos)
+				if not field or (not opts.ignorefield and field ~= currentField) then return false end
+				if opts.avoid and not isPathClear(pos, opts.avoid) then return false end
+				if opts.range and ((pos - (opts.origin or position)) * Vector3.new(1, 0, 1)).Magnitude > opts.range then return false end
+				return true, field
+			end
+			local counts = {}
+			for _, list in ipairs({tracked.dupedtokens, tracked.dupedbear}) do
+				for key, entry in pairs(list) do
+					local object = type(key) == "number" and entry or key
+					local valid, field = eligible(object)
+					if valid then counts[field] = (counts[field] or 0) + 1 end
+				end
+			end
+			local minimum = math.clamp(math.floor(tonumber(cfg.autofarm.smileyminimumdupes) or 1), 1, 10)
+			local best, nearest = nil, math.huge
+			for key, entry in pairs(tracked.dupedsmiley) do
+				local object = type(key) == "number" and entry or key
+				local valid, field = eligible(object)
+				if valid and (counts[field] or 0) >= minimum then
+					local distance = distanceTo(object.Position, true)
+					if distance < nearest then best, nearest = object, distance end
+				end
+			end
+			return best
+		end
+
 		pickTarget = function(opts)
+			local smiley = prioritySmiley(opts)
+			if smiley then return "Duped Smiley", smiley end
 			local fallbackToken = nil
 			local bestToken = nil
 			local bestTarget = nil
@@ -46385,6 +46421,7 @@ do
 
 				if not (not autofarm.farmdupedtokens and not opts.dupedtokensquest) then
 					for k, smileyEntry in pairs(tracked.dupedsmiley) do
+						if cfg.autofarm.prioritysmiley then continue end
 						if type(k) == "number" then
 							k = smileyEntry
 						end
@@ -47668,6 +47705,7 @@ do
 
 						if not (not autofarm.farmdupedtokens and not opts.dupedtokensquest) then
 							for k, smileyEntry in pairs(tracked.dupedsmiley) do
+						if cfg.autofarm.prioritysmiley then continue end
 								if type(k) == "number" then
 									k = smileyEntry
 								end
@@ -48968,6 +49006,7 @@ do
 
 			if not (not autofarm.farmdupedtokens and not opts.dupedtokensquest) then
 				for k, smileyEntry in pairs(tracked.dupedsmiley) do
+						if cfg.autofarm.prioritysmiley then continue end
 					if type(k) == "number" then
 						k = smileyEntry
 					end
@@ -50651,6 +50690,8 @@ do
 		end
 
 		collectTarget = function(options)
+			local smiley = prioritySmiley(options)
+			if smiley then return walkOnto(smiley, "dupedsmiley") end
 			if cfg.autofarm.tokentiming and not cfg.antilag.bees and not connections:Get("bees")
 				and not options.loot and not options.rbc and not options.avoid then
 				local predicted = tokenSys.predictBee()
@@ -63887,6 +63928,11 @@ do
 				farmFolder.AddSwitch("Farm Duped Tokens", function(n)
 					watchDupedTokens(n)
 				end, "autofarm", "farmdupedtokens")
+
+				farmFolder.AddSwitch("Priority Smiley Token", function(n)
+					watchDupedTokens(n)
+				end, "autofarm", "prioritysmiley", { Tooltip = "Collect the smiley first when enough duplicated tokens exist in its field. Ignores Smiley Token Wait Duration." })
+				farmFolder.AddSlider("Smiley Minimum Duped Tokens", nil, 1, 10, "autofarm", "smileyminimumdupes", { Left = true })
 
 				farmFolder.AddSlider("Smiley Token Wait Duration (secs)", nil, 0, 8, "autofarm", "smileytime", { Left = true })
 
