@@ -7642,7 +7642,7 @@ do
 
 	-- opts: the pickTarget options. xflame: true while lining up X-Flame (applies opts.range to every token kind).
 	-- Returns bestToken (take it right away) and fallbackToken ({d, v}: only if nothing else needs doing)
-	function tokenSys.pick(opts, xflame)
+	function tokenSys.pick(opts, xflame, linksOnly)
 		tokenSys.sweep()
 
 		local autofarm = cfg.autofarm
@@ -7706,7 +7706,8 @@ do
 			return bestEntry
 		end
 
-		-- 2) priority tokens: buffs about to run out, then sprout/rainbow, then autofarm tokens
+		if linksOnly then return nil end
+        -- 2) priority tokens: buffs about to run out, then sprout/rainbow, then autofarm tokens
 		if not ignorePrio then
 			local bestRatio
 
@@ -7996,7 +7997,14 @@ do
 	end
 
 	-- Walks straight at the token; stops when it is within 4 studs, gone, or the character is stuck
-	function tokenSys.collect(entry)
+	function tokenSys.urgentLink(opts)
+        if not opts or opts.rbc or opts.loot or state.fasttween or state.stop or not cfg.autofarm.enabled then return nil end
+        local field = tokenSys.field[currentFieldName or "none"]
+        if not opts.ignorefield and (not field or not next(field.tokenlink)) then return nil end
+        return tokenSys.pick(opts, true, true)
+    end
+
+    function tokenSys.collect(entry, opts)
 		local humanoid = getHumanoid()
 		local root = getRootPart()
 		local startClock = os.clock()
@@ -8009,7 +8017,11 @@ do
 				return
 			end
 
-			if not tokenSys.map[entry.ID] or os.clock() - startClock > 8 then
+			if entry.Icon ~= LINK_ICON then
+                local link = tokenSys.urgentLink(opts)
+                if link then return tokenSys.collect(link, opts) end
+            end
+            if not tokenSys.map[entry.ID] or os.clock() - startClock > 8 then
 				return true
 			end
 
@@ -50208,7 +50220,7 @@ do
 			end
 		end
 
-		collectObject = function(object, trackedKey, reachDistance, longTimeout, keepMoving, useTween, cloudMode, hasId)
+		collectObject = function(object, trackedKey, reachDistance, longTimeout, keepMoving, useTween, cloudMode, hasId, opts)
 			if not useTween then
 				if (reachDistance or 5) < distanceTo(object.Position, true) then
 					farmMoveTo(object.Position)
@@ -50224,7 +50236,11 @@ do
 			end
 
 			while true do
-				if cloudMode then
+				if opts and not useTween then
+                    local link = tokenSys.urgentLink(opts)
+                    if link then return tokenSys.collect(link, opts) end
+                end
+                if cloudMode then
 					if not ((buffs.Cloud and buffs.Cloud.Size.Y.Scale or 0) < 0.8) then
 						return
 					end
@@ -50735,13 +50751,15 @@ do
 			return true
 		end
 
-		local function walkOnto(targetObject, trackedKey)
+		local function walkOnto(targetObject, trackedKey, opts)
             if trackedKey == "dupedsmiley" or (trackedKey == "dupedtokens" and (cfg.autofarm.prioritydupes or next(tokenPriority.priorityDuped or {}))) then
                 local key = targetObject.Name == true and targetObject.ID or targetObject
                 local deadline = os.clock() + 6
                 local nextMove = 0
                 while tracked and tracked[trackedKey][key] and os.clock() < deadline do
                     if state.stop or state.fasttween or getHumanoid().Health <= 0 then return end
+                    local link = tokenSys.urgentLink(opts)
+                    if link then return tokenSys.collect(link, opts) end
                     if typeof(key) == "Instance" and not key.Parent then break end
                     if targetObject.Name == true and targetObject.ChargeStart and os.clock() - targetObject.ChargeStart >= 1 then
                         tracked[trackedKey][key] = nil
@@ -50766,7 +50784,9 @@ do
 				if not RunService.Heartbeat:Wait() then
 					return
 				else
-					if os.clock() - now > 6 or not ((targetObject.Name == true or targetObject.Parent) and (targetObject.Name ~= true or tracked[trackedKey][targetObject.ID]) and (targetObject.Name == true or not (targetObject.Attachment.BillboardGuiBack.FrontCircle1.Rotation < 90))) then
+					local link = tokenSys.urgentLink(opts)
+                    if link then return tokenSys.collect(link, opts) end
+                    if os.clock() - now > 6 or not ((targetObject.Name == true or targetObject.Parent) and (targetObject.Name ~= true or tracked[trackedKey][targetObject.ID]) and (targetObject.Name == true or not (targetObject.Attachment.BillboardGuiBack.FrontCircle1.Rotation < 90))) then
 						break
 					end
 
@@ -50784,39 +50804,46 @@ do
 			return true
 		end
 
-		local function collectToken(token)
-			return tokenSys.collect(token)
+		local function collectToken(token, opts)
+			return tokenSys.collect(token, opts)
 		end
 
 		collectTarget = function(options)
+            local link = tokenSys.urgentLink(options)
+            if link then return tokenSys.collect(link, options) end
 			local smiley = prioritySmiley(options)
-			if smiley then return walkOnto(smiley, "dupedsmiley") end
+			if smiley then return walkOnto(smiley, "dupedsmiley", options) end
             local dupe = priorityDupe(options)
-            if dupe then return walkOnto(dupe, "dupedtokens") end
+            if dupe then return walkOnto(dupe, "dupedtokens", options) end
 			if cfg.autofarm.tokentiming and not cfg.antilag.bees and not connections:Get("bees")
 				and not options.loot and not options.rbc and not options.avoid then
 				local predicted = tokenSys.predictBee()
 				if predicted then
 					farmMoveTo(predicted)
-					task.wait(0.15)
-					return true
-				end
-			end
-			local targetKind, targetObject = pickTarget(options)
+					local deadline = os.clock() + 0.15
+                    repeat
+                        RunService.Heartbeat:Wait()
+                        local urgent = tokenSys.urgentLink(options)
+                        if urgent then return tokenSys.collect(urgent, options) end
+                    until os.clock() >= deadline
+                    return true
+                end
+            end
+            local targetKind, targetObject = pickTarget(options)
 			if targetKind == "Token" then
-				return collectToken(targetObject)
+				return collectToken(targetObject, options)
 			end
 
 			if targetKind == "Shower" then
-				return collectObject(targetObject, "showers", 5, true, nil, cfg.detected.fastshowertween)
+				return collectObject(targetObject, "showers", 5, true, nil, cfg.detected.fastshowertween, nil, nil, options)
 			end
 
 			if targetKind == "Combo Coconut" then
-				return collectObject(targetObject, "combococonuts", 10, true, nil, cfg.detected.fastcoconuttween)
+				return collectObject(targetObject, "combococonuts", 10, true, nil, cfg.detected.fastcoconuttween, nil, nil, options)
 			end
 
 			if targetKind == "Coconut" then
-				return collectObject(targetObject, "coconuts", 10, true, nil, cfg.detected.fastcoconuttween)
+				return collectObject(targetObject, "coconuts", 10, true, nil, cfg.detected.fastcoconuttween, nil, nil, options)
 			end
 
 			if targetKind == "Precise Convert" then
@@ -50828,7 +50855,7 @@ do
 			end
 
 			if targetKind == "Precise" then
-				return collectObject(targetObject, "precise", 6)
+				return collectObject(targetObject, "precise", 6, nil, nil, nil, nil, nil, options)
 			end
 
 			if targetKind == "Precise2Convert" then
@@ -50840,7 +50867,7 @@ do
 			end
 
 			if targetKind == "Precise2" or targetKind == "Precise2All" then
-				return collectObject(targetObject, nil, 6, nil, nil, nil, nil, true)
+				return collectObject(targetObject, nil, 6, nil, nil, nil, nil, true, options)
 			end
 
 			if targetKind == "Puppy Ball" then
@@ -50848,35 +50875,35 @@ do
 			end
 
 			if targetKind == "Duped Smiley" then
-				return walkOnto(targetObject, "dupedsmiley")
+				return walkOnto(targetObject, "dupedsmiley", options)
 			end
 
 			if targetKind == "Duped Bear" then
-				return walkOnto(targetObject, "dupedbear")
+				return walkOnto(targetObject, "dupedbear", options)
 			end
 
 			if targetKind == "Duped" then
-				return walkOnto(targetObject, "dupedtokens")
+				return walkOnto(targetObject, "dupedtokens", options)
 			end
 
 			if targetKind == "Petal" then
-				return collectObject(targetObject, "petals", 6)
+				return collectObject(targetObject, "petals", 6, nil, nil, nil, nil, nil, options)
 			end
 
 			if targetKind == "Cloud" then
-				return collectObject(targetObject, nil, 10, true, true, nil, true)
+				return collectObject(targetObject, nil, 10, true, true, nil, true, nil, options)
 			end
 
 			if targetKind == "Fuzz" then
-				return collectObject(targetObject, "fuzzbombs", 2, nil, true)
+				return collectObject(targetObject, "fuzzbombs", 2, nil, true, nil, nil, nil, options)
 			end
 
 			if targetKind == "Bubble" then
-				return collectObject(targetObject, "bubbles", 8.5, nil, nil, nil, nil, true)
+				return collectObject(targetObject, "bubbles", 8.5, nil, nil, nil, nil, true, options)
 			end
 
 			if targetKind == "Flame" then
-				return collectObject(targetObject, "flames")
+				return collectObject(targetObject, "flames", nil, nil, nil, nil, nil, nil, options)
 			end
 
 			if targetKind == "Triangulate" then
@@ -50886,7 +50913,7 @@ do
 			if not targetKind then
 				return
 			end
-			return collectObject(targetObject)
+			return collectObject(targetObject, nil, nil, nil, nil, nil, nil, nil, options)
 		end
 
 		farmStep = function(options)
