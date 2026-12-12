@@ -5028,6 +5028,7 @@ do
 		quests = ui.AddTab("Quests", "rbxassetid://10709781824", true),
 		planters = ui.AddTab("Planters", "rbxassetid://10747362748", true),
 		toys = ui.AddTab("Toys", "rbxassetid://10747361919", true),
+		minimap = ui.AddTab("Minimap", "rbxassetid://10734950309", false),
 		rbc = ui.AddTab("RBC", "http://www.roblox.com/asset/?id=113324128574355", true),
 	
 		config = ui.AddTab("Config", "rbxassetid://10734950309", true),
@@ -62820,6 +62821,115 @@ threads:Add("antistuck", function()
 		end
 	end
 end)
+
+do
+	local mapFolder = controls.minimap.AddFolder("World map")
+	mapFolder.Root.Parent.Size = UDim2.new(1, -8, 0, 0)
+	local hint = mapFolder.AddLabel("Schematic: select a point, then press Fly. Disable autofarm first.")
+	local map = Instance.new("TextButton")
+	map.Name = "WorldMap"
+	map.Text = ""
+	map.AutoButtonColor = false
+	map.ClipsDescendants = true
+	map.Size = UDim2.new(1, -8, 0, 330)
+	map.Parent = mapFolder.Container
+	local bounds = { minX = -500, maxX = 500, minZ = -500, maxZ = 500 }
+	local zones = workspace:FindFirstChild("FlowerZones")
+	if zones then
+		for _, zone in ipairs(zones:GetChildren()) do
+			if zone:IsA("BasePart") and math.abs(zone.Position.X) < 3000 and math.abs(zone.Position.Z) < 3000 then
+				bounds.minX = math.min(bounds.minX, zone.Position.X - zone.Size.X / 2 - 100)
+				bounds.maxX = math.max(bounds.maxX, zone.Position.X + zone.Size.X / 2 + 100)
+				bounds.minZ = math.min(bounds.minZ, zone.Position.Z - zone.Size.Z / 2 - 100)
+				bounds.maxZ = math.max(bounds.maxZ, zone.Position.Z + zone.Size.Z / 2 + 100)
+			end
+		end
+	end
+	local function mapPosition(position)
+		return UDim2.fromScale((position.X - bounds.minX) / (bounds.maxX - bounds.minX), (position.Z - bounds.minZ) / (bounds.maxZ - bounds.minZ))
+	end
+	if zones then
+		for _, zone in ipairs(zones:GetChildren()) do
+			if zone:IsA("BasePart") and zone.Position.X >= bounds.minX and zone.Position.X <= bounds.maxX and zone.Position.Z >= bounds.minZ and zone.Position.Z <= bounds.maxZ then
+				local label = Instance.new("TextLabel")
+				label.Name = "Field"
+				label.AnchorPoint = Vector2.new(0.5, 0.5)
+				label.Position = mapPosition(zone.Position)
+				label.Size = UDim2.fromOffset(68, 18)
+				label.BackgroundColor3 = Color3.fromRGB(58, 108, 79)
+				label.BackgroundTransparency = 0.15
+				label.TextColor3 = Color3.new(1, 1, 1)
+				label.TextSize = 9
+				label.Font = Enum.Font.Gotham
+				label.TextTruncate = Enum.TextTruncate.AtEnd
+				label.Text = zone.Name:gsub(" Field$", "")
+				label.Parent = map
+			end
+		end
+	end
+	local function marker(color, name)
+		local dot = Instance.new("Frame")
+		dot.Name = name
+		dot.AnchorPoint = Vector2.new(0.5, 0.5)
+		dot.Size = UDim2.fromOffset(10, 10)
+		dot.BackgroundColor3 = color
+		dot.ZIndex = 4
+		dot.Visible = false
+		dot.Parent = map
+		local round = Instance.new("UICorner")
+		round.CornerRadius = UDim.new(1, 0)
+		round.Parent = dot
+		return dot
+	end
+	local playerMarker = marker(Color3.fromRGB(100, 190, 255), "Player")
+	local targetMarker = marker(Color3.fromRGB(255, 105, 105), "Target")
+	local selected
+	map.InputBegan:Connect(function(input)
+		if input.UserInputType ~= Enum.UserInputType.MouseButton1 and input.UserInputType ~= Enum.UserInputType.Touch then return end
+		if map.AbsoluteSize.X <= 0 or map.AbsoluteSize.Y <= 0 then return end
+		local x = math.clamp((input.Position.X - map.AbsolutePosition.X) / map.AbsoluteSize.X, 0, 1)
+		local z = math.clamp((input.Position.Y - map.AbsolutePosition.Y) / map.AbsoluteSize.Y, 0, 1)
+		local worldX = bounds.minX + x * (bounds.maxX - bounds.minX)
+		local worldZ = bounds.minZ + z * (bounds.maxZ - bounds.minZ)
+		local params = RaycastParams.new()
+		params.FilterType = Enum.RaycastFilterType.Exclude
+		local exclude = { localPlayer.Character }
+		for _, name in ipairs({ "Bees", "Collectibles", "Particles", "Flowers" }) do
+			local item = workspace:FindFirstChild(name)
+			if item then table.insert(exclude, item) end
+		end
+		params.FilterDescendantsInstances = exclude
+		local hit = workspace:Raycast(Vector3.new(worldX, 1800, worldZ), Vector3.new(0, -3000, 0), params)
+		if not hit then ui.Notify("Minimap", "No ground found at this point."); return end
+		selected = hit.Position + Vector3.new(0, 5, 0)
+		targetMarker.Position = UDim2.fromScale(x, z)
+		targetMarker.Visible = true
+		hint.Text = string.format("Target: %d, %d, %d | Red: target, blue: player", selected.X, selected.Y, selected.Z)
+	end)
+	mapFolder.AddButton("Fly to point", function()
+		if not selected then ui.Notify("Minimap", "Select a point on the map first."); return end
+		if cfg.autofarm.enabled then ui.Notify("Minimap", "Disable autofarm before flying."); return end
+		if cfg.vars.movement ~= "Tween" then ui.Notify("Minimap", "Set Movement to Tween first."); return end
+		if state.tweennoclip then ui.Notify("Minimap", "A flight is already in progress."); return end
+		local ok, err = pcall(tweenTo, selected)
+		if not ok then warn("[Minimap] Flight failed: " .. tostring(err)); ui.Notify("Minimap", "Flight failed; see console.") end
+	end)
+	mapFolder.AddButton("Stop flight", function()
+		if state.tweennoclip then stopMovement() end
+	end)
+	local elapsed = 0
+	connections:Add("minimapPlayer", RunService.Heartbeat:Connect(function(dt)
+		elapsed += dt
+		if elapsed < 0.2 then return end
+		elapsed = 0
+		local character = localPlayer.Character
+		local root = character and character:FindFirstChild("HumanoidRootPart")
+		playerMarker.Visible = root ~= nil
+		if root then playerMarker.Position = mapPosition(root.Position) end
+	end))
+	mapFolder.Toggle(true, true)
+	mapFolder.Refresh()
+end
 
 do
 	local Home = controls.home.AddFolder("Home")
