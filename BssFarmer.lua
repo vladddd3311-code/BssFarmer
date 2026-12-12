@@ -62885,17 +62885,59 @@ do
 		dot.Name = "Place"
 		dot.AnchorPoint = Vector2.new(0.5, 0.5)
 		dot.Position = mapPosition(position)
-		dot.Size = UDim2.fromOffset(96, 18)
+		dot.Size = UDim2.fromOffset(120, 18)
 		dot.BorderSizePixel = 0
 		dot.BackgroundColor3 = Color3.fromRGB(18, 38, 44)
-		dot.BackgroundTransparency = 0.08
+		dot.BackgroundTransparency = 1
 		dot.TextColor3 = color
 		dot.Font = Enum.Font.GothamSemibold
 		dot.TextSize = 10
-		dot.TextTruncate = Enum.TextTruncate.AtEnd
-		dot.Text = name
+		dot.TextScaled = true
+		dot.TextWrapped = false
+		dot.TextTruncate = Enum.TextTruncate.None
+		dot.Text = name:gsub("(%l)(%u)", "%1 %2")
 		dot.ZIndex = 3
 		dot.Parent = map
+		local textLimit = Instance.new("UITextSizeConstraint")
+		textLimit.MinTextSize = 7
+		textLimit.MaxTextSize = 11
+		textLimit.Parent = dot
+		if name == "DiamondMaskShop" then
+			dot.Text = "Shop"
+			local viewport = Instance.new("ViewportFrame")
+			viewport.Name = "DiamondMaskPreview"
+			viewport.BackgroundTransparency = 1
+			viewport.Size = UDim2.fromOffset(24, 24)
+			viewport.Position = UDim2.new(0.5, -40, 0.5, -12)
+			viewport.ZIndex = dot.ZIndex + 1
+			viewport.Parent = dot
+			task.spawn(function()
+				local previewOk = pcall(function()
+					local source
+					for _, container in ipairs({workspace, ReplicatedStorage}) do
+						for _, item in ipairs(container:GetDescendants()) do
+							if (item:IsA("Model") or item:IsA("BasePart")) and item.Name:lower():gsub("[%s_%-]", "") == "diamondmask" then source = item; break end
+						end
+						if source then break end
+					end
+					if not source then dot.Text = "Diamond Mask Shop"; return end
+					local copy = source:Clone()
+					for _, child in ipairs(copy:GetDescendants()) do if child:IsA("LuaSourceContainer") then child:Destroy() end end
+					local model = Instance.new("WorldModel")
+					model.Parent = viewport
+					copy.Parent = model
+					local frame, extent
+					if copy:IsA("Model") then frame, extent = copy:GetBoundingBox() else frame, extent = copy.CFrame, copy.Size end
+					local camera = Instance.new("Camera")
+					camera.FieldOfView = 35
+					local distance = math.max(extent.X, extent.Y, extent.Z, 1) * 2.8
+					camera.CFrame = CFrame.lookAt(frame.Position + Vector3.new(distance, distance * 0.3, distance), frame.Position)
+					camera.Parent = viewport
+					viewport.CurrentCamera = camera
+				end)
+				if not previewOk and dot.Parent then dot.Text = "Diamond Mask Shop" end
+			end)
+		end
 		local corner = Instance.new("UICorner")
 		corner.CornerRadius = UDim.new(0, 5)
 		corner.Parent = dot
@@ -62951,14 +62993,14 @@ do
 		local occupied = {}
 		for _, place in ipairs(places) do
 			local p = mapPosition(place.position)
-			local baseX = math.clamp(p.X.Scale * width, 49, width - 49)
+			local baseX = math.clamp(p.X.Scale * width, 60, width - 60)
 			local baseY = math.clamp(p.Y.Scale * height, 36, height - 10)
 			local bestX, bestY = baseX, baseY
 			for _, offset in ipairs({0, 20, -20, 40, -40, 60, -60, 80, -80, 100, -100}) do
 				local y = math.clamp(baseY + offset, 36, height - 10)
 				local free = true
 				for _, rect in ipairs(occupied) do
-					if math.abs(baseX - rect.X) < 98 and math.abs(y - rect.Y) < 19 then free = false; break end
+					if math.abs(baseX - rect.X) < 122 and math.abs(y - rect.Y) < 19 then free = false; break end
 				end
 				if free then bestY = y; break end
 			end
