@@ -65265,13 +65265,22 @@ more accurate dodging]],
 							local character = localPlayer.Character
 							local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 							local root = character and character:FindFirstChild("HumanoidRootPart")
-							if cfg.vars.movement ~= "Walk" or not humanoid or not root or humanoid.Health <= 0
-								or humanoid.Sit or humanoid.FloorMaterial == Enum.Material.Air
-								or humanoid.MoveDirection.Magnitude > 0.01 then
+							if not humanoid or not root or humanoid.Health <= 0 or humanoid.Sit
+								or humanoid.FloorMaterial == Enum.Material.Air or state.tweennoclip
+								or root:FindFirstChildOfClass("AlignPosition") then
 								return
 							end
 							local velocity = root.AssemblyLinearVelocity
-							if math.abs(velocity.X) > 0.01 or math.abs(velocity.Z) > 0.01 then
+							local direction = humanoid.MoveDirection
+							local horizontal = Vector3.new(velocity.X, 0, velocity.Z)
+							if direction.Magnitude > 0.01 then
+								local desired = Vector3.new(direction.X, 0, direction.Z)
+								if desired.Magnitude > 0.01 then
+									local speed = math.min(horizontal.Magnitude, humanoid.WalkSpeed)
+									local corrected = desired.Unit * speed
+									root.AssemblyLinearVelocity = Vector3.new(corrected.X, velocity.Y, corrected.Z)
+								end
+							elseif horizontal.Magnitude > 0.01 then
 								root.AssemblyLinearVelocity = Vector3.new(0, velocity.Y, 0)
 							end
 						end))
