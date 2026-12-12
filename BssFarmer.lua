@@ -66032,13 +66032,13 @@ more accurate dodging]],
                     local nickname=create("TextBox",{Size=UDim2.new(1,0,0,30),Text=localPlayer.Name,PlaceholderText="Roblox username",Font=Enum.Font.GothamBold,TextSize=11,TextColor3=Color3.fromRGB(235,241,255),BackgroundColor3=Color3.fromRGB(18,28,49),BorderSizePixel=0,ClearTextOnFocus=false},box)
                     rounded(nickname,8)
                     local function reloadWith(data)
-                        if not isfile("BssFarmer.lua") then
-                            ui.Notify("Config", "Помести BssFarmer.lua в папку workspace экзекутора")
-                            return
-                        end
-                        _G.BssFarmerPendingConfig=data
-                        _G.loading=false
-                        loadstring(readfile("BssFarmer.lua"))()
+                        if type(data) ~= "table" then ui.Notify("Config", "Не удалось прочитать конфиг"); return end
+                        local ok = pcall(function()
+                            writefile("atlas/bss-current.json", HttpService:JSONEncode(data))
+                            writefile("atlas-" .. localPlayer.Name .. ".json", "bss-current.json")
+                        end)
+                        if not ok then ui.Notify("Config", "Не удалось сохранить выбранный конфиг"); return end
+                        ui.Notify("Config", "Конфиг выбран. Запусти Atlas ещё раз, чтобы применить.")
                     end
                     local render
                     render=function()
