@@ -63747,7 +63747,30 @@ do
 end
 
 do
-    local folder = controls.looted.AddFolder("Session loot")
+    local folder = controls.looted.AddFolder("Looted")
+    local path = "BssFarmer-loot-" .. tostring(localPlayer.UserId) .. ".json"
+    local saved, dirty, warned = {}, false, false
+    local readOK, data = pcall(function()
+        if type(isfile) == "function" and not isfile(path) then return {} end
+        return HttpService:JSONDecode(readfile(path))
+    end)
+    if readOK and type(data) == "table" then
+        for k,v in pairs(data) do
+            if type(k) == "string" and type(v) == "number" and v > 0 then saved[k] = v end
+        end
+    end
+    local function persistLoot()
+        if not dirty then return true end
+        local ok = pcall(function() writefile(path, HttpService:JSONEncode(saved)) end)
+        dirty = not ok
+        if not ok and not warned then
+            warned = true
+            ui.Notify("Looted", "Could not save local stats.")
+        end
+        return ok
+    end
+    local resetLoot
+    folder.AddButton("Reset Stats", function() if resetLoot then resetLoot() end end)
     folder.Root.Parent.Size = UDim2.new(1, -8, 0, 0)
     local summary = folder.AddLabel("Reading inventory...")
     local icons = {
@@ -63836,6 +63859,24 @@ do
         local url = tostring(image or "")
         if not url:match("%d+") then url = fallback.Icon or "" end
         icon.Image = url:match("^%d+$") and "rbxassetid://" .. url or url
+        if normalize(name) == "silveregg" then
+            local egg = Instance.new("Frame", icon)
+            egg.Size = UDim2.fromOffset(25, 32)
+            egg.Position = UDim2.fromOffset(6, 3)
+            egg.BackgroundColor3 = Color3.new(1,1,1)
+            egg.ZIndex = icon.ZIndex + 1
+            Instance.new("UICorner", egg).CornerRadius = UDim.new(0.5, 0)
+            local shine = Instance.new("UIGradient", egg)
+            shine.Rotation = 32
+            shine.Color = ColorSequence.new({
+                ColorSequenceKeypoint.new(0, Color3.fromRGB(125,143,170)),
+                ColorSequenceKeypoint.new(0.32, Color3.fromRGB(253,255,255)),
+                ColorSequenceKeypoint.new(0.64, Color3.fromRGB(175,193,213)),
+                ColorSequenceKeypoint.new(1, Color3.fromRGB(81,96,122))
+            })
+            egg.Visible = not icon.IsLoaded
+            icon:GetPropertyChangedSignal("IsLoaded"):Connect(function() egg.Visible = not icon.IsLoaded end)
+        end
         local title = summary:Clone()
         title.Visible = true
         title.ZIndex = summary.ZIndex + 1
@@ -63872,6 +63913,7 @@ do
         for k,v in pairs(eggs) do local key = canonical(k); keys[key] = true; stockByKey[key] = v end
         for k,v in pairs(received) do local key = canonical(k); keys[key] = true; receivedByKey[key] = v end
         for k in pairs(records) do keys[k] = true end
+        for k in pairs(saved) do keys[k] = true end
         local known = {}
         for k in pairs(keys) do
             local def = definitions[k]
@@ -63886,12 +63928,13 @@ do
             local lifetime = tonumber(receivedByKey[key]) or 0
             local r = records[key]
             if not r then
-                r = {last = ready and 0 or stock, base = ready and 0 or lifetime, gains = 0, amount = 0}
+                r = {last = ready and 0 or stock, base = ready and 0 or lifetime, gains = 0, offset = saved[key] or 0, amount = saved[key] or 0}
                 records[key] = r
             end
             r.gains += math.max(0, stock - r.last)
             r.last = stock
-            r.amount = math.max(r.amount, r.gains, lifetime - r.base)
+            r.amount = math.max(r.amount, r.offset + math.max(r.gains, lifetime - r.base))
+            if r.amount ~= (saved[key] or 0) then saved[key] = r.amount; dirty = true end
             if r.amount > 0 or catalog[normalize(key)] or (definitions[key] and catalog[normalize(definitions[key].DisplayName)]) then
                 kinds += 1
                 count += r.amount
@@ -63901,6 +63944,7 @@ do
             end
         end
         ready = true
+        persistLoot()
         summary.Visible = false
         summary.Size = UDim2.fromOffset(0, 0)
         local height = math.max(1, math.ceil(kinds / 3) * 64)
@@ -63911,6 +63955,18 @@ do
     end
     folder.Toggle(true, true)
     folder.Refresh()
+    resetLoot = function()
+        table.clear(saved)
+        for _, r in pairs(records) do
+            if r.label then r.label.Parent:Destroy() end
+        end
+        table.clear(records)
+        ready = false
+        dirty = true
+        local ok = persistLoot()
+        updateLoot()
+        if ok then ui.Notify("Looted", "Stats reset.") end
+    end
     threads:Add("SessionLoot", function()
         local ok, defs = pcall(function() return secureCall(gameApi.EggTypes) end)
         if ok and type(defs) == "table" then
