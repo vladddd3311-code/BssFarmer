@@ -8038,6 +8038,7 @@ do
                     return tokenSys.collect(link, opts)
                 end
             end
+            if entry.Icon ~= LINK_ICON and tokenSys.expiringSmiley(opts) then finishRun(); return true end
             if not tokenSys.map[entry.ID] or os.clock() >= entry.End or os.clock() - startClock > 8 then
                 finishRun()
 				return true
@@ -43120,7 +43121,7 @@ do
 			end
 		end,
 		DupedTokenSpawn = function(owner, tokenData)
-			local tokenEntry = { Name = true, ID = tokenData.ID, Position = tokenData.Pos, Icon = tokenData.Icon, Start = os.clock() }
+			local tokenEntry = { Name = true, ID = tokenData.ID, Position = tokenData.Pos, Icon = tokenData.Icon, Start = os.clock(), EndTime = tokenData.EndTime }
 			local listName = string.match(tokenData.Icon or "", "%d+") == "5877939956" and "dupedsmiley" or owner.dupedmap[tokenData.Icon] or "dupedtokens"
 			tracked[listName][tokenData.ID] = tokenEntry
 			threadCount += 1
@@ -45259,7 +45260,47 @@ do
 			["rbxassetid://1442863423"] = "Blue Boost",
 		}
 
-		local function prioritySmiley(opts)
+		local smileyTimes = {}
+        local function rememberSmiley(data)
+            if type(data) ~= "table" or not data.EndTime or not data.Pos or not tostring(data.Icon):find("5877939956", 1, true) then return end
+            local now = workspace.ServerTime.Value
+            for id, old in pairs(smileyTimes) do
+                if old.EndTime <= now then smileyTimes[id] = nil end
+            end
+            smileyTimes[data.ID or data] = data
+        end
+        tokenSys.observeSmileys = function()
+            if tokenSys.smileyObserver or cfg.antilag.dupedtokens then return end
+            local animator = require(ReplicatedStorage.DupedTokensAnimator)
+            local original = animator.Spawn
+            if type(original) ~= "function" or isfunctionhooked(original) then return end
+            local previous
+            previous = hookfunction(original, function(data, ...)
+                if tracked then pcall(rememberSmiley, data) end
+                return previous(data, ...)
+            end)
+            tokenFilter.list[original] = true
+            tokenSys.smileyObserver = original
+        end
+        local function remainingSmiley(object)
+            local now = workspace.ServerTime.Value
+            if typeof(object) ~= "Instance" then return object.EndTime and object.EndTime - now end
+            local expires = tonumber(object:GetAttribute("EndTime"))
+            if expires then return expires - now end
+            local nearest, remaining = 3, nil
+            for id, data in pairs(smileyTimes) do
+                if data.EndTime <= now then smileyTimes[id] = nil
+                else
+                    local delta = data.Pos - object.Position
+                    local d = delta.X * delta.X + delta.Z * delta.Z
+                    if d < nearest then nearest, remaining = d, data.EndTime - now end
+                end
+            end
+            if remaining then return remaining end
+            local timer = object:FindFirstChild("Timer", true) or object:FindFirstChild("TimeLeft", true)
+            if timer and timer:IsA("TextLabel") then return tonumber(timer.Text:match("^%s*([%d%.]+)%s*s?%s*$")) end
+        end
+        local function prioritySmiley(opts, urgentOnly)
 			if not cfg.autofarm.prioritysmiley or opts.loot or opts.rbc then return nil end
             if not connections:Get("dupedtokens") then watchDupedTokens(true) end
             if not next(tracked.dupedsmiley) then return nil end
@@ -45273,7 +45314,7 @@ do
 				return true, field
 			end
 			local counts = {}
-			for _, list in ipairs({tracked.dupedtokens, tracked.dupedbear}) do
+			for _, list in ipairs(urgentOnly and {} or {tracked.dupedtokens, tracked.dupedbear}) do
 				for key, entry in pairs(list) do
 					local object = type(key) == "number" and entry or key
 					local valid, field = eligible(object)
@@ -45281,19 +45322,27 @@ do
 				end
 			end
 			local minimum = math.clamp(math.floor(tonumber(cfg.autofarm.smileyminimumdupes) or 1), 1, 10)
-			local best, nearest = nil, math.huge
+			local best, nearest, soonest = nil, math.huge, math.huge
 			for key, entry in pairs(tracked.dupedsmiley) do
 				local object = type(key) == "number" and entry or key
 				local valid, field = eligible(object)
-				if valid and (counts[field] or 0) >= minimum then
-					local distance = distanceTo(object.Position, true)
-					if distance < nearest then best, nearest = object, distance end
+				local left = valid and remainingSmiley(object)
+                local urgent = left and left > 0 and left <= 4
+                if valid and (not left or left > 0) and (urgent or (not urgentOnly and (counts[field] or 0) >= minimum)) then
+                    local distance = distanceTo(object.Position, true)
+                    local deadline = urgent and left or math.huge
+                    if deadline < soonest or (deadline == soonest and distance < nearest) then
+                        best, nearest, soonest = object, distance, deadline
+                    end
 				end
 			end
 			return best
 		end
 
-		local function priorityDupe(opts)
+		tokenSys.expiringSmiley = function(opts)
+            if opts and cfg.autofarm.prioritysmiley and next(tracked.dupedsmiley) then return prioritySmiley(opts, true) end
+        end
+        local function priorityDupe(opts)
             local selected = tokenPriority.priorityDuped or {}
             local hasSelection = next(selected) ~= nil
             if (not hasSelection and not cfg.autofarm.prioritydupes) or opts.loot or opts.rbc then return nil end
@@ -50254,6 +50303,7 @@ do
 				if opts and not useTween then
                     local link = tokenSys.urgentLink(opts)
                     if link then return tokenSys.collect(link, opts) end
+                    if tokenSys.expiringSmiley(opts) then return true end
                 end
                 if cloudMode then
 					if not ((buffs.Cloud and buffs.Cloud.Size.Y.Scale or 0) < 0.8) then
@@ -50775,6 +50825,7 @@ do
                     if state.stop or state.fasttween or getHumanoid().Health <= 0 then return end
                     local link = tokenSys.urgentLink(opts)
                     if link then return tokenSys.collect(link, opts) end
+                    if trackedKey ~= "dupedsmiley" and tokenSys.expiringSmiley(opts) then return true end
                     if typeof(key) == "Instance" and not key.Parent then break end
                     if targetObject.Name == true and targetObject.ChargeStart and os.clock() - targetObject.ChargeStart >= 1 then
                         tracked[trackedKey][key] = nil
@@ -64370,8 +64421,9 @@ do
                 end, "autofarm", "prioritydupes", { Tooltip = "Used only when Priority Duped Tokens is empty." })
 
                 farmFolder.AddSwitch("Priority Smiley Token", function(n)
+                    if n then pcall(tokenSys.observeSmileys) end
 					watchDupedTokens(n)
-				end, "autofarm", "prioritysmiley", { Tooltip = "Collect the smiley first when enough duplicated tokens exist in its field. Ignores Smiley Token Wait Duration." })
+				end, "autofarm", "prioritysmiley", { Tooltip = "Collect the smiley first when enough duplicated tokens exist in its field. With 4 seconds left, the minimum is ignored." })
 				farmFolder.AddSlider("Smiley Minimum Duped Tokens", nil, 1, 10, "autofarm", "smileyminimumdupes", { Left = true })
 
 				farmFolder.AddSlider("Smiley Token Wait Duration (secs)", nil, 0, 8, "autofarm", "smileytime", { Left = true })
@@ -67025,7 +67077,11 @@ Are you sure you want to enable it?]])
 						local n, p = pcall(function()
 							local y = require(ReplicatedStorage.DupedTokensAnimator)
 
-							if not isfunctionhooked(y.Spawn) then
+							if tokenSys.smileyObserver == y.Spawn then
+                                restorefunction(y.Spawn)
+                                tokenSys.smileyObserver = nil
+                            end
+                            if not isfunctionhooked(y.Spawn) then
 								local P
 
 								P = hookfunction(y.Spawn, function(H)
