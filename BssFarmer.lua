@@ -133,6 +133,7 @@ local cfg = {
 		mobs = true,
 		ants = false,
 		ragetokens = true,
+        farmtokens = false,
 		puffshrooms = true,
 		dupedtokens = false,
 		windshrine = false,
@@ -58510,7 +58511,9 @@ do
 												v140.Type = "Duped"
 											elseif not (v139.Type ~= "Collect Tokens" or not autoquest.ragetokens or v139.Tag ~= "Rage") then
 												v140.Type = "Rage"
-											elseif not (v139.Type ~= "Match Pairs" or not autoquest.memorymatch) then
+											elseif v139.Type == "Collect Tokens" and autoquest.farmtokens and v139.Tag ~= "Rage" and v139.Tag ~= "Duped Ability" then
+                                                v140.Type = "FruitTokens"
+                                            elseif not (v139.Type ~= "Match Pairs" or not autoquest.memorymatch) then
 												v140.Type = "Match"
 											elseif not (not string.find(v139.Type, "Puffshrooms") or not autoquest.puffshrooms) then
 												v140.Type = "Puffshrooms"
@@ -58546,7 +58549,17 @@ do
 													v140.Description = description
 													v140.Title = v136.Name
 
-													if not (v140.Type ~= "Farm" or not autoquest.ants or not (not not (state.bees >= 15) and v139.Zone == "Ant Field")) then
+													if v140.Type == "FruitTokens" then
+                                                        local text = string.lower(tostring(v139.Tag) .. " " .. tostring(v139.Item) .. " " .. description)
+                                                        local color = text:find("strawber") and "Red" or text:find("blueber") and "Blue"
+                                                            or (text:find("pineapple") or text:find("sunflower")) and "White" or v139.Color
+                                                        if color == "Red" or color == "Blue" or color == "White" then
+                                                            v140.Type2 = "Color"
+                                                            v140.Color = color
+                                                            v140.Field = v139.Zone and availableFields[v139.Zone] and v139.Zone or nil
+                                                            table.insert(data, v140)
+                                                        end
+                                                    elseif not (v140.Type ~= "Farm" or not autoquest.ants or not (not not (state.bees >= 15) and v139.Zone == "Ant Field")) then
 														v140.Type = "Ant"
 														table.insert(data2, v140)
 													elseif v140.Type == "Farm" or v140.Type == "Goo" then
@@ -59813,7 +59826,9 @@ do
 					local v136 = 0
 					local v137 = 0
 
-					if v134.Type == "Duped" then
+					if v134.Type == "FruitTokens" then
+                        v136 += 9
+                    elseif v134.Type == "Duped" then
 						v136 += 10
 					elseif v134.Type2 ~= "Field" then
 						if v134.Type2 == "Color" then
@@ -59823,7 +59838,9 @@ do
 						v136 += 2
 					end
 
-					if v135.Type == "Duped" then
+					if v135.Type == "FruitTokens" then
+                        v137 += 9
+                    elseif v135.Type == "Duped" then
 						v137 += 10
 					elseif v135.Type2 ~= "Field" then
 						if v135.Type2 == "Color" then
@@ -59862,7 +59879,17 @@ do
 				end)
 
 				for _, v134 in ipairs(data) do
-					if not (v134.Type == "Farm" or v134.Type == "Goo") then
+					if v134.Type == "FruitTokens" then
+                        local field = v134.Field or autoquest["best" .. string.lower(v134.Color) .. "field"]
+                        if autoquest.farmtokens and field and availableFields[field] then
+                            questData:Status("Auto Quest: Collecting tokens in", field, "(" .. v134.Title .. ")")
+                            questData.Current = v134
+                            setField(field)
+                            return
+                        end
+                        continue
+                    end
+                    if not (v134.Type == "Farm" or v134.Type == "Goo") then
 						if v134.Type ~= "Duped" or not ((v134.Field ~= "Mountain Top Field" or not tracked.mondo) and (v134.Field ~= "Coconut Field" or mobCooldown(monsterSpawners.CoconutCrab))) then
 							if v134.Type ~= "Blooms" then
 								continue
@@ -63989,7 +64016,35 @@ do
 	local sessionHoneyLabel = Home.AddLabel("Session Honey: 0?")
 	local honeyPerHourLabel = Home.AddLabel("Honey per Hour: 0?")
 
-	threads:Add("Stats", function()
+	local hourLabel = Home.AddLabel("Honey This Hour: 0")
+    local peakLabel = Home.AddLabel("Peak Honey/sec: 0")
+    local honey = localPlayer.CoreStats.Honey
+    local lastHoney, hour, earned, peak = honey.Value, os.date("%Y%j%H"), 0, 0
+    local samples, first, last, rolling = {}, 1, 0, 0
+    local function checkHour()
+        local current = os.date("%Y%j%H")
+        if current ~= hour then hour, earned = current, 0 end
+    end
+    connections:Add("lootedHoneyStats", honey.Changed:Connect(function(value)
+        local gain = value - lastHoney
+        lastHoney = value
+        if gain <= 0 then return end
+        checkHour()
+        earned += gain
+        local now = os.clock()
+        while first <= last and now - samples[first][1] >= 1 do
+            rolling -= samples[first][2]
+            samples[first] = nil
+            first += 1
+        end
+        if first > last then first, last = 1, 0 end
+        last += 1
+        samples[last] = {now, gain}
+        rolling += gain
+        peak = math.max(peak, rolling)
+    end))
+
+    threads:Add("Stats", function()
 		while task.wait(1) do
 			local n = os.clock() - state.start
 			local P = localPlayer.CoreStats.Honey.Value - state.honeyatstart
@@ -63998,6 +64053,9 @@ do
 			serverUptimeLabel.Text = "Server Uptime: " .. formatTime(workspace.ServerTime.Value)
 			sessionHoneyLabel.Text = "Session Honey: " .. formatNumber(P)
 			honeyPerHourLabel.Text = "Honey per Hour: " .. formatNumber(H)
+            checkHour()
+            hourLabel.Text = "Honey This Hour: " .. formatNumber(earned)
+            peakLabel.Text = "Peak Honey/sec: " .. formatNumber(peak)
 		end
 	end)
 
@@ -64982,7 +65040,8 @@ local combinedIconIds = {}
 					watchFlowers(n)
 				end, "autoquest", "ants")
 
-				questSettingsFolder.AddSwitch("Farm Rage Tokens", nil, "autoquest", "ragetokens")
+				questSettingsFolder.AddSwitch("Farm Tokens", nil, "autoquest", "farmtokens")
+                questSettingsFolder.AddSwitch("Farm Rage Tokens", nil, "autoquest", "ragetokens")
 				questSettingsFolder.AddSwitch("Farm Puffshrooms", nil, "autoquest", "puffshrooms")
 				questSettingsFolder.AddSwitch("Farm Blooms", nil, "autoquest", "blooms")
 
