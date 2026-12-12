@@ -85,6 +85,7 @@ local cfg = {
 		smileytime = 4,
 		prioritysmiley = false,
 		prioritydupes = false,
+        prioritydupetokens = false,
 		smileyminimumdupes = 1,
 		farmcombococonuts = true,
 		combofield = false,
@@ -6230,7 +6231,7 @@ do
 
 	watchDupedTokens = function(enable)
 		if not enable or connections:Get("dupedtokens") then
-			if not enable and not cfg.autoquest.dupedtokens and not cfg.autofarm.farmdupedtokens and not cfg.autofarm.prioritysmiley and not cfg.autofarm.prioritydupes then
+			if not enable and not cfg.autoquest.dupedtokens and not cfg.autofarm.farmdupedtokens and not cfg.autofarm.prioritysmiley and not cfg.autofarm.prioritydupes and not next(tokenPriority.priorityDuped or {}) then
 				connections:Cancel("dupedtokens")
 				connections:Cancel("dupedtokens2")
 			end
@@ -45266,7 +45267,9 @@ do
 		end
 
 		local function priorityDupe(opts)
-            if not cfg.autofarm.prioritydupes or opts.loot or opts.rbc then return nil end
+            local selected = tokenPriority.priorityDuped or {}
+            local hasSelection = next(selected) ~= nil
+            if (not hasSelection and not cfg.autofarm.prioritydupes) or opts.loot or opts.rbc then return nil end
             if not connections:Get("dupedtokens") then watchDupedTokens(true) end
             local best, nearest = nil, math.huge
             for key, entry in pairs(tracked.dupedtokens) do
@@ -45275,7 +45278,7 @@ do
                 if not hidden and not obj.Parent then continue end
                 local icon = hidden and entry.Icon or (entry.decal and entry.decal.Texture)
                 local id = string.match(icon or "", "%d+")
-                if not id or not tokenPriority.duped[id] then continue end
+                if not id or not (hasSelection and selected or tokenPriority.duped)[id] then continue end
                 local pos = obj.Position - Vector3.new(0, 10, 0)
                 local field = getFieldAt(pos)
                 if not field or (not opts.ignorefield and field ~= currentField) then continue end
@@ -50733,7 +50736,7 @@ do
 		end
 
 		local function walkOnto(targetObject, trackedKey)
-            if trackedKey == "dupedsmiley" or (trackedKey == "dupedtokens" and cfg.autofarm.prioritydupes) then
+            if trackedKey == "dupedsmiley" or (trackedKey == "dupedtokens" and (cfg.autofarm.prioritydupes or next(tokenPriority.priorityDuped or {}))) then
                 local key = targetObject.Name == true and targetObject.ID or targetObject
                 local deadline = os.clock() + 6
                 local nextMove = 0
@@ -64027,9 +64030,9 @@ do
 					watchDupedTokens(n)
 				end, "autofarm", "farmdupedtokens")
 
-				farmFolder.AddSwitch("Priority Duped Tokens", function(n)
+				farmFolder.AddSwitch("Prioritize All Allowed Dupes", function(n)
                     watchDupedTokens(n)
-                end, "autofarm", "prioritydupes", { Tooltip = "Collect the nearest allowed duplicate before regular tokens. Priority Smiley goes first." })
+                end, "autofarm", "prioritydupes", { Tooltip = "Used only when Priority Duped Tokens is empty." })
 
                 farmFolder.AddSwitch("Priority Smiley Token", function(n)
 					watchDupedTokens(n)
@@ -64223,7 +64226,16 @@ local combinedIconIds = {}
 					end
 				end, "autofarm", "prioritytokens", { Multiple = true })
 
-				farmFolder.AddDropdown("Allowed Duped Tokens", buffIconIds, true, function(n)
+				farmFolder.AddDropdown("Priority Duped Tokens", buffIconIds, true, function(n)
+                    local selected = {}
+                    for name, id in pairs(buffIconIds) do
+                        if n[name] then selected[id] = true end
+                    end
+                    tokenPriority.priorityDuped = selected
+                    watchDupedTokens(next(selected) ~= nil)
+                end, "autofarm", "prioritydupetokens", { Multiple = true })
+
+                farmFolder.AddDropdown("Allowed Duped Tokens", buffIconIds, true, function(n)
 					for H, G in pairs(buffIconIds) do
 						tokenPriority.duped[G] = n[H] and true or nil
 					end
