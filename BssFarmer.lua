@@ -63123,6 +63123,26 @@ do
 		camera.CFrame = CFrame.lookAt((copy.CFrame * CFrame.new(0, 0, -distance)).Position, target)
 		camera.Parent = view
 		view.CurrentCamera = camera
+		if large then
+			local function facePart(x, y, width, height, color)
+				local feature = Instance.new("Frame")
+				feature.AnchorPoint = Vector2.new(0.5, 0.5)
+				feature.Position = UDim2.new(0.5, x, 0, y)
+				feature.Size = UDim2.fromOffset(width, height)
+				feature.BackgroundColor3 = color
+				feature.BorderSizePixel = 0
+				feature.ZIndex = view.ZIndex + 1
+				feature.Parent = view
+				local round = Instance.new("UICorner")
+				round.CornerRadius = UDim.new(1, 0)
+				round.Parent = feature
+			end
+			local darkBear = place.name == "Black Bear" or place.name == "Brown Bear" or place.name == "Science Bear"
+			local faceColor = darkBear and Color3.fromRGB(248, 240, 220) or Color3.fromRGB(35, 30, 28)
+			facePart(-4, 13, 3, 3, faceColor)
+			facePart(4, 13, 3, 3, faceColor)
+			facePart(0, 19, 5, 2, faceColor)
+		end
 		place.dot.PlaceIcon.Visible = false
 	end
 	local honeycombs = workspace:FindFirstChild("Honeycombs")
