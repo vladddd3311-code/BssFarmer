@@ -1511,6 +1511,8 @@ do
 		["The Planter Of Plenty"] = "rbxassetid://8310373847",
 		None = "rbxassetid://10747384394",
 	}
+	ui.fieldImages = fieldImages
+	ui.planterImages = planterImages
 
 	local activeTabFrame = nil
 	local activeTabFrame2 = nil
@@ -62922,11 +62924,12 @@ do
 		icon.Size = size == 8 and UDim2.fromOffset(14, 14) or UDim2.fromOffset(18, 18)
 		icon.AnchorPoint = Vector2.new(0.5, 0)
 		icon.Position = UDim2.fromScale(0.5, 0.03)
-		icon.ImageColor3 = size == 7 and Color3.fromRGB(19, 74, 39) or Color3.fromRGB(65, 42, 18)
-		icon.Image = size == 7 and "rbxassetid://10723407389" or size == 8 and "rbxassetid://10734950309" or "rbxassetid://10747361919"
+		local originalImage = ui.fieldImages[name] or ui.planterImages[name]
+		icon.ImageColor3 = originalImage and Color3.new(1, 1, 1) or (size == 7 and Color3.fromRGB(19, 74, 39) or Color3.fromRGB(65, 42, 18))
+		icon.Image = originalImage or (size == 7 and "rbxassetid://10723407389" or size == 8 and "rbxassetid://10734950309" or "rbxassetid://10747361919")
 		icon.ZIndex = dot.ZIndex + 1
 		icon.Parent = dot
-		if name == "Diamond Mask Shop" then
+		if name == "Diamond Mask Shop" or name == "Demon Mask Shop" then
 			local viewport = Instance.new("ViewportFrame")
 			viewport.Name = "DiamondMaskPreview"
 			viewport.BackgroundTransparency = 1
@@ -62939,7 +62942,8 @@ do
 					local source
 					for _, container in ipairs({workspace, ReplicatedStorage}) do
 						for _, item in ipairs(container:GetDescendants()) do
-							if (item:IsA("Model") or item:IsA("BasePart")) and item.Name:lower():gsub("[%s_%-]", "") == "diamondmask" then source = item; break end
+							local wanted = name == "Diamond Mask Shop" and "diamondmask" or "demonmask"
+							if (item:IsA("Model") or item:IsA("BasePart")) and item.Name:lower():gsub("[%s_%-]", "") == wanted then source = item; break end
 						end
 						if source then break end
 					end
@@ -63005,8 +63009,6 @@ do
 				addPlace(zone.Name, zone.Position, Color3.fromRGB(105, 225, 162), 7)
 				places[#places].dot.Size = UDim2.fromOffset(76, 52)
 				places[#places].dot.PlaceIcon.ScaleType = Enum.ScaleType.Fit
-				local decal = zone:FindFirstChildWhichIsA("Decal", true)
-				if decal and decal.Texture ~= "" then places[#places].dot.PlaceIcon.Image = decal.Texture end
 			end
 		end
 	end
@@ -63155,7 +63157,6 @@ do
 		for _, entry in ipairs(marks) do
 			addPlace(entry.name, entry.position, Color3.fromRGB(255, 150, 214), 9)
 			places[#places].planter = true
-			places[#places].dot.PlaceIcon.Image = "rbxassetid://10747362748"
 		end
 		layoutPlaces()
 	end
