@@ -7997,6 +7997,10 @@ do
 				break
 			end
 
+			if cfg.vars.antiglide then
+				state.antiGlideTarget = entry.Position
+				state.antiGlideTargetUntil = os.clock() + 0.2
+			end
 			humanoid:Move(Vector3.new(dx, 0, dz).Unit, false)
 			local delta = RunService.PreRender:Wait()
 
@@ -8012,6 +8016,11 @@ do
 			end
 		end
 
+		if cfg.vars.antiglide then
+			state.antiGlideTarget = nil
+			state.antiGlideTargetUntil = nil
+			humanoid:Move(Vector3.zero, false)
+		end
 		tokenSys.remove(entry.ID)
 
 		return true
@@ -66015,6 +66024,11 @@ more accurate dodging]],
 							end
 							local velocity = root.AssemblyLinearVelocity
 							local direction = humanoid.MoveDirection
+							local autoTarget
+							if cfg.autofarm.enabled and state.antiGlideTarget and state.antiGlideTargetUntil and os.clock() < state.antiGlideTargetUntil then
+								autoTarget = state.antiGlideTarget - root.Position
+								direction = autoTarget
+							end
 							if not cfg.autofarm.enabled and not UserInputService:GetFocusedTextBox() then
 								local x = (UserInputService:IsKeyDown(Enum.KeyCode.D) and 1 or 0) - (UserInputService:IsKeyDown(Enum.KeyCode.A) and 1 or 0)
 								local z = (UserInputService:IsKeyDown(Enum.KeyCode.W) and 1 or 0) - (UserInputService:IsKeyDown(Enum.KeyCode.S) and 1 or 0)
@@ -66035,6 +66049,7 @@ more accurate dodging]],
 							local horizontal = Vector3.new(velocity.X, 0, velocity.Z)
 							local desired = Vector3.new(direction.X, 0, direction.Z)
 							if desired.Magnitude <= 0.01 then return end
+							local targetDistance = desired.Magnitude
 							desired = desired.Unit
 							if not onGround then
 								local targetSpeed = math.max(humanoid.WalkSpeed, horizontal:Dot(desired))
@@ -66052,6 +66067,16 @@ more accurate dodging]],
 								local reduction = math.min(sidewaysSpeed, 360 * math.clamp(dt, 0, 0.05))
 								local corrected = horizontal - sideways.Unit * reduction
 								root.AssemblyLinearVelocity = Vector3.new(corrected.X, velocity.Y, corrected.Z)
+								horizontal = corrected
+							end
+							if autoTarget and targetDistance < 10 then
+								local maxSpeed = math.max(20, (targetDistance - 3) * 10)
+								local speed = horizontal.Magnitude
+								if speed > maxSpeed then
+									local reduced = math.max(maxSpeed, speed - 400 * math.clamp(dt, 0, 0.05))
+									local corrected = horizontal.Unit * reduced
+									root.AssemblyLinearVelocity = Vector3.new(corrected.X, velocity.Y, corrected.Z)
+								end
 							end
 						end))
 					end
