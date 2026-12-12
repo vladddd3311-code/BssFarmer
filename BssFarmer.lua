@@ -58551,12 +58551,13 @@ do
 
 													if v140.Type == "FruitTokens" then
                                                         local text = string.lower(tostring(v139.Tag) .. " " .. tostring(v139.Item) .. " " .. description)
-                                                        local color = text:find("strawber") and "Red" or text:find("blueber") and "Blue"
-                                                            or (text:find("pineapple") or text:find("sunflower")) and "White" or v139.Color
-                                                        if color == "Red" or color == "Blue" or color == "White" then
-                                                            v140.Type2 = "Color"
-                                                            v140.Color = color
-                                                            v140.Field = v139.Zone and availableFields[v139.Zone] and v139.Zone or nil
+                                                        local field = text:find("strawber") and "Strawberry Field"
+                                                            or text:find("blueber") and "Pine Tree Forest"
+                                                            or text:find("pineapple") and "Pineapple Patch"
+                                                            or text:find("sunflower") and "Sunflower Field"
+                                                        if field and availableFields[field] then
+                                                            v140.Type2 = "Field"
+                                                            v140.Field = field
                                                             table.insert(data, v140)
                                                         end
                                                     elseif not (v140.Type ~= "Farm" or not autoquest.ants or not (not not (state.bees >= 15) and v139.Zone == "Ant Field")) then
@@ -59880,7 +59881,7 @@ do
 
 				for _, v134 in ipairs(data) do
 					if v134.Type == "FruitTokens" then
-                        local field = v134.Field or autoquest["best" .. string.lower(v134.Color) .. "field"]
+                        local field = v134.Field
                         if autoquest.farmtokens and field and availableFields[field] then
                             questData:Status("Auto Quest: Collecting tokens in", field, "(" .. v134.Title .. ")")
                             questData.Current = v134
