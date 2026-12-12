@@ -2188,7 +2188,8 @@ do
 
 		ImageButton2.MouseButton1Click:Connect(function()
 			state.mobiletoggle = mobileToggleButton.Visible
-			mobileToggleButton.Visible = not mobileToggleButton.Visible
+			if ui.SetWindowVisible then ui.SetWindowVisible(not mobileToggleButton.Visible)
+			else mobileToggleButton.Visible = not mobileToggleButton.Visible end
 
 			if cfg.misc.console then
 				logger.toggle(mobileToggleButton.Visible)
@@ -2242,7 +2243,43 @@ do
 		close.Size = UDim2.fromOffset(30, 25)
 		close.Position = UDim2.new(1, -32, 0, 0)
 		close.Parent = clone
-		close.MouseButton1Click:Connect(function() ImageLabel.Visible = false; launcher.Visible = true end)
+		local windowScale = Instance.new("UIScale")
+		windowScale.Name = "WindowAnimationScale"
+		windowScale.Parent = ImageLabel
+		local sound = Instance.new("Sound")
+		sound.Name = "WindowSound"
+		sound.SoundId = "rbxassetid://12221967"
+		sound.Volume = 0.25
+		sound.Parent = ScreenGui
+		ui.windowSounds = true
+		local activeTween, animationId = nil, 0
+		ui.SetWindowVisible = function(visible)
+			animationId += 1
+			local id = animationId
+			if activeTween then activeTween:Cancel() end
+			if ui.windowSounds then
+				sound.PlaybackSpeed = visible and 1.12 or 0.9
+				pcall(function() sound:Stop(); sound:Play() end)
+			end
+			if visible then
+				launcher.Visible = false
+				ImageLabel.Visible = true
+				windowScale.Scale = 0.9
+				activeTween = TweenService:Create(windowScale, TweenInfo.new(0.25, Enum.EasingStyle.Back, Enum.EasingDirection.Out), { Scale = 1 })
+				activeTween:Play()
+			else
+				activeTween = TweenService:Create(windowScale, TweenInfo.new(0.2, Enum.EasingStyle.Quad, Enum.EasingDirection.In), { Scale = 0.9 })
+				activeTween:Play()
+				task.delay(0.2, function()
+					if animationId == id and ImageLabel.Parent then
+						ImageLabel.Visible = false
+						windowScale.Scale = 1
+						launcher.Visible = true
+					end
+				end)
+			end
+		end
+		close.MouseButton1Click:Connect(function() ui.SetWindowVisible(false) end)
 		local dragged = false
 		local pointerStart
 		launcher.InputBegan:Connect(function(input)
@@ -2258,7 +2295,7 @@ do
 				if (input.Position - pointerStart).Magnitude > 5 then dragged = true end
 			end
 		end))
-		launcher.MouseButton1Click:Connect(function() if not dragged then ImageLabel.Visible = true; launcher.Visible = false end end)
+		launcher.MouseButton1Click:Connect(function() if not dragged then ui.SetWindowVisible(true) end end)
 
 		clone.InputBegan:Connect(function(n)
 			if n.UserInputType == Enum.UserInputType.MouseButton1 or n.UserInputType == Enum.UserInputType.Touch then
@@ -5040,7 +5077,7 @@ do
 
 	currentField = nil
 	do
-		local theme={gui={0.12,0.19,0.31},text={0.88,0.93,1},png="",opacity=0.4,font="Default"}
+		local theme={gui={0.12,0.19,0.31},text={0.88,0.93,1},png="",opacity=0.4,font="Default",windowSounds=true}
 		pcall(function() local data=HttpService:JSONDecode(readfile("BssFarmer_theme.json")); for k,v in pairs(data) do theme[k]=v end end)
 		local window=ScreenGui:FindFirstChild("Window")
 		local protected=setmetatable({},{__mode="k"})
@@ -5079,7 +5116,20 @@ do
 			if table.find(fontNames, value) then theme.font=value; apply(); persist() end
 		end, theme, "font")
 		typography.Toggle(true)
+		ui.windowSounds = theme.windowSounds ~= false
+		local soundSettings = controls.theme.AddFolder("Sounds")
+		soundSettings.AddSwitch("Window sounds", function(enabled)
+			theme.windowSounds = enabled
+			ui.windowSounds = enabled
+			persist()
+		end, theme, "windowSounds")
+		soundSettings.Toggle(true)
 		local image=create("ImageLabel",{Name="CustomThemeBackground",BackgroundTransparency=1,Position=window.Position,Size=window.Size,ZIndex=0,ScaleType=Enum.ScaleType.Crop,ImageTransparency=1},ScreenGui)
+		local backgroundScale = create("UIScale",{Scale=1},image)
+		local windowAnimationScale = window:FindFirstChild("WindowAnimationScale")
+		if windowAnimationScale then
+			connections:Add("backgroundAnimationScale", windowAnimationScale:GetPropertyChangedSignal("Scale"):Connect(function() backgroundScale.Scale=windowAnimationScale.Scale end))
+		end
 		create("UICorner",{CornerRadius=UDim.new(0,18)},image)
 		local originalWindowTransparency=window.BackgroundTransparency
 		local function syncBackground()
