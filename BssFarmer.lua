@@ -1008,6 +1008,16 @@ stopMovement = function()
 	if humanoid.health ~= 0 then
 		local rootPart = getRootPart()
 		humanoid:MoveTo(rootPart.Position)
+		if state.tweennoclip then
+			state.tweennoclip:Disconnect()
+			state.tweennoclip = nil
+		end
+		if state.tweencollisions then
+			for part in pairs(state.tweencollisions) do
+				if part.Parent then part.CanCollide = true end
+			end
+			state.tweencollisions = nil
+		end
 
 		if cfg.vars.movement ~= "Tween" then
 			state.break1 = true
@@ -1016,11 +1026,6 @@ stopMovement = function()
 				if child.ClassName == "AlignPosition" or child.ClassName == "AlignOrientation" then
 					child:Destroy()
 				end
-			end
-
-			if state.tweennoclip then
-				state.tweennoclip:Disconnect()
-				state.tweennoclip = nil
 			end
 
 			humanoid:ChangeState(Enum.HumanoidStateType.Freefall)
@@ -7858,9 +7863,11 @@ do
 		AlignOrientation.Parent = rootPart
 		humanoid:ChangeState(Enum.HumanoidStateType.Physics)
 
+		state.tweencollisions = {}
 		state.tweennoclip = RunService.PreSimulation:Connect(function()
 			for n, n in ipairs(character:GetDescendants()) do
 				if n:IsA("BasePart") and n.CanCollide then
+					state.tweencollisions[n] = true
 					n.CanCollide = false
 				end
 			end
