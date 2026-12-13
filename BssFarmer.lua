@@ -315,6 +315,8 @@ local cfg = {
 		fastshowertween = false,
 		fastcoconuttween = false,
 		fastraretween = false,
+		fastbeetween = false,
+		beetokens = false,
 		rares = false,
 	},
 	dispensers = {
@@ -1497,6 +1499,9 @@ function ui.modalNumber(input, row, low, high, step)
 end
 do
 	local ru = {
+		["Fast Tween To Tokens"]="Быстро к токенам",
+		["Tokens List"]="Токены пчёл",
+		["Enable again within 4 seconds to confirm."]="Для подтверждения включите ещё раз в течение 4 секунд.",
 		["Triggers"]="Запуск",
 		["Match / exit"]="Вход / выход",
 		["Delay (seconds)"]="Задержка (с)",
@@ -7874,9 +7879,19 @@ do
 	end
 
 	-- True when the rare-token fast tween (Teleport To Rares) should grab this token instead of tracking it
-	local function isRare(iconId, rainbow)
-		return cfg.detected.fastraretween and not state.stop and not state.fasttween and not state.stopfasttween and (state.rares[iconId] or (state.rares.Sticker and rainbow)) and true or false
+	function tokenSys.fastMode(iconId, rainbow)
+		if state.stop or state.fasttween or state.stopfasttween then return nil end
+		local settings = cfg.detected
+		local name = tokenSys.specialBeeIcons and tokenSys.specialBeeIcons[iconId]
+		if settings.fastbeetween and name and type(settings.beetokens) == "table" and settings.beetokens[name] then
+			return "fastbeetween"
+		end
+		if settings.fastraretween and (state.rares[iconId] or (state.rares.Sticker and rainbow)) then
+			return "fastraretween"
+		end
 	end
+
+
 
 	function tokenSys.add(data)
 		if not data.Dur or not data.Pos or not data.Icon then
@@ -7886,7 +7901,7 @@ do
 		local icon = data.Icon
 		local iconId = string.match(icon, "%d+") or ""
 
-		if isRare(iconId, data.Rainbow) then
+		if tokenSys.fastMode(iconId, data.Rainbow) then
 			tokenFilter.TokenSpawn(data)
 			return
 		end
@@ -8027,7 +8042,7 @@ do
 				Dur = 60,
 			})
 
-			if isRare(iconId, part:FindFirstChild("Spots")) then
+			if tokenSys.fastMode(iconId, part:FindFirstChild("Spots")) == "fastraretween" then
 				tokenFilter.TokenSpawn({ ID = part, Pos = part.Position, Icon = texture, Rainbow = true, Dur = 60 })
 			end
 		end)
@@ -43493,7 +43508,8 @@ do
 			end
 		end,
 		TokenSpawn = function(tokenData)
-			if not cfg.detected.fastraretween or not (not state.stop and not state.fasttween and not state.stopfasttween and not (not state.rares[string.match(tokenData.Icon, "%d+")] and (not state.rares.Sticker or not tokenData.Rainbow))) then
+			local mode = tokenSys.fastMode(tostring(tokenData.Icon):match("%d+"), tokenData.Rainbow)
+			if not mode then
 				if tokenData.Icon ~= "rbxassetid://1629547638" then
 					local tokenEntry = { Name = true, Position = tokenData.Pos, Rainbow = tokenData.Rainbow, Icon = tokenData.Icon }
 					threadCount += 1
@@ -43528,7 +43544,7 @@ do
 				local expires = os.clock() + (tonumber(tokenData.Dur) or 60)
 				local function interrupted()
 					return not tracked or state.fastRareTrip ~= trip or state.stop or state.stopfasttween
-						or not cfg.detected.fastraretween or not root.Parent or humanoid.Health <= 0
+						or not cfg.detected[mode] or not root.Parent or humanoid.Health <= 0
 						or localPlayer.Character ~= root.Parent
 				end
 				tween:Play()
@@ -65146,6 +65162,11 @@ local combinedIconIds = {}
                         end)
                     end
                 end
+				tokenSys.specialBeeIcons = {}
+				for _, name in ipairs({"Baby Love", "Melody", "Surprise Party", "Pollen Haze", "Target Practice", "Inferno", "Summon Frog", "Triangulate", "Mark Surge", "Tornado"}) do
+					local id = buffIconIds[name]
+					if id then tokenSys.specialBeeIcons[id] = name end
+				end
 				farmFolder.AddDropdown("Priority Bees", {
 					"Basic", "Bomber", "Brave", "Bumble", "Cool", "Hasty", "Looker", "Rad", "Rascal", "Stubborn",
 					"Bubble", "Bucko", "Commander", "Demo", "Exhausted", "Fire", "Frosty", "Honey", "Rage", "Riley", "Shocked",
@@ -68469,7 +68490,19 @@ Are you sure you want to enable it?]])
 						rares[iconId] = selectedRares[k] and true or nil
 					end
 				end, "detected", "rares", { Multiple = true })
-
+				do
+					local choices = {}
+					for id, name in pairs(tokenSys.specialBeeIcons) do choices[name] = id end
+					local fastBeeSwitch, lastPrompt
+					fastBeeSwitch = detectedFolder.AddSwitch("Fast Tween To Tokens", function(on)
+						if on and fastBeeSwitch and (not lastPrompt or os.clock()-lastPrompt > 4) then
+							lastPrompt = os.clock()
+							fastBeeSwitch.Set(false)
+							ui.Notify("Fast Tween To Tokens", ui.tr("Enable again within 4 seconds to confirm."))
+						end
+					end, "detected", "fastbeetween")
+					detectedFolder.AddDropdown("Tokens List", choices, true, nil, "detected", "beetokens", { Multiple = true })
+				end
 				detectedFolder.Toggle(true, true)
 			end
 do
