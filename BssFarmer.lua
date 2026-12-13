@@ -104,6 +104,10 @@ local cfg = {
 		farmprecise = true,
 		farmprecisemark = true,
 		markat10x = false,
+		speedpop = false,
+		speedscorch = false,
+		speedgummy = false,
+		starspeed = 65,
 		trackprecise = false,
 		precisemin = 30,
 		farmpuppyball = true,
@@ -63358,6 +63362,7 @@ ScreenGui.Destroying:Connect(function()
 	stopMovement()
 	connections:CancelAll()
 	threads:CancelAll()
+		if tokenSys and tokenSys.restoreStarSpeed then tokenSys.restoreStarSpeed() end
 
 	for k in pairs(tokenFilter.list) do
 		restorefunction(k)
@@ -64613,6 +64618,44 @@ do
 
 				farmFolder.AddSwitch("Farm Meteor Showers", nil, "autofarm", "farmmeteorshowers")
 
+	farmFolder.AddSwitch("Pop Star Speed", nil, "autofarm", "speedpop")
+	farmFolder.AddSwitch("Scorching Star Speed", nil, "autofarm", "speedscorch")
+	farmFolder.AddSwitch("Gummy Star Speed", nil, "autofarm", "speedgummy")
+	farmFolder.AddSlider("Star Walk Speed", nil, 30, 150, "autofarm", "starspeed", { Left = true })
+	do
+		local owner, previous, applied
+		local function restore()
+			if owner and owner.Parent and owner.WalkSpeed == applied then
+				owner.WalkSpeed = previous
+			end
+			owner, previous, applied = nil, nil, nil
+		end
+		local function updateStarSpeed(humanoid)
+			local settings = cfg.autofarm
+			local active = (settings.speedpop and buffs["Pop Star Aura"])
+				or (settings.speedscorch and buffs["Scorching Star Aura"])
+				or (settings.speedgummy and buffs["Gummy Star Aura"])
+			if owner and (not active or owner ~= humanoid or owner.WalkSpeed ~= applied) then
+				restore()
+			end
+			if not active or not humanoid or humanoid.Health <= 0 then return end
+			local target = math.clamp(tonumber(settings.starspeed) or 65, 30, 150)
+			if owner and target ~= applied then restore() end
+			if humanoid.WalkSpeed < target then
+				owner, previous, applied = humanoid, humanoid.WalkSpeed, target
+				humanoid.WalkSpeed = target
+			end
+		end
+		tokenSys.restoreStarSpeed = restore
+		threads:Add("starWalkSpeed", function()
+			while task.wait(0.1) do
+				if owner or cfg.autofarm.speedpop or cfg.autofarm.speedscorch or cfg.autofarm.speedgummy then
+					local character = localPlayer.Character
+					updateStarSpeed(character and character:FindFirstChildOfClass("Humanoid"))
+				end
+			end
+		end)
+	end
 				farmFolder.AddSwitch("Farm Precise", function(n)
 					watchStations(n)
 				end, "autofarm", "farmprecise")
@@ -64620,7 +64663,7 @@ do
 				farmFolder.AddSwitch("Farm Precise Mark", function(n)
 					watchStations(n)
 				end, "autofarm", "farmprecisemark")
-		farmFolder.AddSwitch("Only Mark at 10x Precision", nil, "autofarm", "markat10x", { Tooltip = "Skip purple Precise Marks until Precision reaches x10. Regular targets stay enabled." })
+	farmFolder.AddSwitch("Mark Only at 10x", nil, "autofarm", "markat10x", { Tooltip = "Wait for x10 Precision before taking purple Precise Marks." })
 				farmFolder.AddSwitch("Track Precise", function(n)
 					if n then
 						local n, q = pcall(function()
