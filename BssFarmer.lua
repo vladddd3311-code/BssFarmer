@@ -615,6 +615,9 @@ local cfg = {
 		farmwinds = false,
 		windsblacklist = false,
 		materials = false,
+		materialScorch = false,
+		materialPop = false,
+		materialGummy = false,
 		materials2 = false,
 		stickerstacker = false,
 		stackmethod = "Tickets",
@@ -53007,7 +53010,10 @@ end
 							end
 						end
 
-						if not buffs.Materials[string.gsub(materialName, " ", "")] and not ((not materials2[4] or not buffs["Pop Star Aura"]) and (not materials2[5] or not buffs["Scorching Star Aura"]) and (not materials2[6] or not buffs["Gummy Star Aura"])) then
+						local starActive = ((cfg.toys.materialScorch or materials2[5]) and buffs["Scorching Star Aura"])
+							or ((cfg.toys.materialPop or materials2[4]) and buffs["Pop Star Aura"])
+							or ((cfg.toys.materialGummy or materials2[6]) and buffs["Gummy Star Aura"])
+						if starActive and not buffs.Materials[string.gsub(materialName, " ", "")] then
 							if not cache.Materials[materialName] then
 								if inventory:Use(materialName, true) then
 									logger.log("Using material:", materialName)
@@ -65921,7 +65927,9 @@ local combinedIconIds = {}
 				end, 100)
 
 				Materials.AddSwitch("Auto Use Materials", nil, "toys", "materials", { Tooltip = "Enable to use gumdrops during\ninfinite gumdrop ability" })
-
+				Materials.AddSwitch("Use on Scorching Star", nil, "toys", "materialScorch")
+				Materials.AddSwitch("Use on Pop Star", nil, "toys", "materialPop")
+				Materials.AddSwitch("Use on Gummy Star", nil, "toys", "materialGummy")
 				Materials.AddModal("Configure Materials", {
 					"Gumdrops",
 					"Stinger",
