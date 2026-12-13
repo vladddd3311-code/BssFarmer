@@ -48,7 +48,7 @@ if identifyexecutor then
 end
 
 local cfg = {
-	hotbar = {protectThird=true, enabled=false, slots="[]", x=0.5, y=0.80},
+	hotbar = {enabled=false, slots="[]", x=0.5, y=0.80},
 	language = "English",
 	vars = {
 		walkspeedenabled = false,
@@ -524,7 +524,7 @@ local cfg = {
 		},
 	},
 	puffshrooms = {
-		legendaryuse = false, mythicuse = false, materiallevel = 1, materiallist = {},
+		legendaryuse = false, mythicuse = false, legendarymin = 1, mythicmin = 1, materiallevel = false, materiallist = false,
 		enabled = false,
 		blacklistedfields = false,
 		highlvlpriority = false,
@@ -532,9 +532,7 @@ local cfg = {
 		priorityfields = false,
 		rarity = "Common",
 		maintain = false,
-		mintime = 30,
-		min = 1,
-		max = 15,
+		mintime = 1,
 	},
 	rbc = {
 		enabled = false,
@@ -7286,7 +7284,7 @@ inventory.Get = function(owner, itemName, v63)
 end
 
 	function inventory.protected(item)
-		if not cfg.hotbar.protectThird or not tracked or not tracked.slots then return false end
+		if not tracked or not tracked.slots then return false end
 		local key=item=="Sprinkler Builder" and "sprinkler" or item:lower():gsub("%s","")
 		local slot=tracked.slots[key]
 		if not slot or not slot.Parent then return false end
@@ -56025,7 +56023,13 @@ local function findPuffshroom(v118, v119, v120)
 	end
 	local bestPuffshroom = nil
 
+	local happenings=workspace:FindFirstChild("Happenings")
+	local folder=happenings and happenings:FindFirstChild("Puffshrooms")
+	if not v120 and folder then
+		for _,puff in ipairs(folder:GetChildren()) do tracked.puffshrooms[puff]=true end
+	end
 	for k in pairs(tracked.puffshrooms) do
+		if not k.Parent then tracked.puffshrooms[k]=nil continue end
 		local PuffballTop = k:FindFirstChild("Puffball Top")
 		if not PuffballTop or not PuffballTop:FindFirstChild("Attachment") then
 			continue
@@ -56038,49 +56042,29 @@ local function findPuffshroom(v118, v119, v120)
 		if not PuffballTop.Attachment.Gui:FindFirstChild("NameRow") then
 			continue
 		end
-		local remainingSeconds = 0
-
-		for _, child in pairs(PuffballTop.Attachment.Gui:GetChildren()) do
-			if not (child.Name ~= "BarRow" or not child:FindFirstChild("Bar")) then
-				local NumberLabel = child.Bar:FindFirstChild("NumberLabel")
-
-				if NumberLabel then
-					local text = NumberLabel.Text
-					local v123, colonCount = string.gsub(text, ":", "")
-
-					if colonCount > 0 or string.find(text, "s") then
-						local minutesPart = nil
-						local secondsPart
-
-						if colonCount ~= 1 then
-							secondsPart = string.match(text, "%d+")
-						else
-							minutesPart, secondsPart = string.match(text, "(%d+):(%d+)")
-						end
-
-						if minutesPart then
-							remainingSeconds += tonumber(minutesPart) * 60
-						end
-
-						if secondsPart then
-							remainingSeconds += tonumber(secondsPart)
-						end
-
-						break
-					end
-				end
+		local gui=PuffballTop.Attachment.Gui
+		local label=gui.NameRow:FindFirstChild("TextLabel") or gui.NameRow:FindFirstChildWhichIsA("TextLabel",true)
+		if not label then continue end
+		local remainingSeconds
+		for _,row in ipairs(gui:GetChildren()) do
+			local bar=row.Name=="BarRow" and row:FindFirstChild("Bar")
+			local timer=bar and bar:FindFirstChild("NumberLabel")
+			if not timer then continue end
+			local clock=timer.Text:gsub("<.->","")
+			local m,sec=clock:match("(%d+):(%d+)")
+			if m then remainingSeconds=tonumber(m)*60+tonumber(sec)
+			else
+				local mins=tonumber(clock:match("(%d+)%s*m"))
+				local secs=tonumber(clock:match("(%d+)%s*s"))
+				if mins or secs then remainingSeconds=(mins or 0)*60+(secs or 0) end
 			end
+			if remainingSeconds then break end
 		end
-
-		if not (cfg.puffshrooms.mintime < remainingSeconds) then
-			tracked.puffshrooms[k] = nil
-			continue
-		end
-		local text = PuffballTop.Attachment.Gui.NameRow.TextLabel.Text
-		local puffRarity = string.match(text, "(%a*)%s+Puffshroom") or "Common"
-		local puffLevel = tonumber(string.match(text, "Lvl (%d+)")) or 1
-
-		if puffLevel <= cfg.puffshrooms.max and cfg.puffshrooms.min <= puffLevel and k:FindFirstChild("Puffball Stem") then
+		if remainingSeconds and remainingSeconds < (settings.mintime or 1) then continue end
+		local text=label.Text:gsub("<.->","")
+		local puffRarity = text:match("(%a+)%s+Puffshroom") or "Common"
+		local puffLevel = tonumber(text:match("[Ll]v[lL]?%.?%s*(%d+)") or text:match("[Ll]evel%s*(%d+)")) or 1
+		if k:FindFirstChild("Puffball Stem") then
 			local field = getFieldAt(k["Puffball Stem"].Position)
 			if not field or not availableFields[field.Name] or not ((not cfg.puffshrooms.blacklistedfields or not cfg.puffshrooms.blacklistedfields[field.Name]) and (field.Name ~= "Mountain Top Field" or not tracked.mondo)) then
 				continue
@@ -56111,7 +56095,9 @@ end
 			local used = setmetatable({}, {__mode = "k"})
 			function state.feedPuff(puff, rarity, level)
 				local p = cfg.puffshrooms
-				if not ((rarity == "Legendary" and p.legendaryuse) or (rarity == "Mythic" and p.mythicuse)) or level < p.materiallevel then return end
+				local minimum = rarity=="Legendary" and p.legendaryuse and p.legendarymin
+					or rarity=="Mythic" and p.mythicuse and p.mythicmin
+				if not minimum or level < minimum then return end
 				used[puff] = used[puff] or {}
 				for _, name in ipairs(state.puffItems) do
 					if not puff.Parent or not puff:FindFirstChild("Puffball Stem") then break end
@@ -56163,7 +56149,8 @@ farmPuffshroom = function(v119)
 			walkTo(position2, true, 10)
 
 			if puffshroom.Parent and getFieldAt(getRootPart().Position) == field then
-				state.feedPuff(puffshroom, puffRarity, puffLevel)
+				local ok,err=pcall(state.feedPuff,puffshroom,puffRarity,puffLevel)
+				if not ok then logger.warn("Puff materials",err) end
 			end
 			if not (not cfg.autofarm.autosprinkler or farmState.field == field.Name) then
 				farmState:Place({ position2 })
@@ -64586,9 +64573,9 @@ do
         end
         if type(value)~="string" and type(value)~="number" then return end
         local s=tostring(value)
+        if s:match("^rbxasset://") or s:match("^rbxthumb://") then return s end
         local id=s:match("^%d+$") or s:match("^rbxassetid://(%d+)") or s:match("[?&]id=(%d+)")
         if id and tonumber(id)>0 then return "rbxassetid://"..id end
-        if s:match("^rbxasset://") or s:match("^rbxthumb://") then return s end
     end
     local function addImage(name,value)
         local url=imageUrl(value)
@@ -64619,43 +64606,36 @@ do
         end
     end
     local function showIcon(icon,key,name,fallback)
-        local a,b=normalize(key),normalize(name)
-        local tried={}
-        local pending
-        local function nextImage()
-            if pending or not icon.Parent or (next(tried) and icon.IsLoaded) then return end
-            for _,pool in ipairs({sources[a] or {},sources[b] or {}}) do
-                for _,url in ipairs(pool) do
-                    if not tried[url] then
-                        tried[url]=true
-                        icon.Image=url
-                        pending=true
-                        task.delay(5,function()
-                            pending=false
-                            if icon.Parent and not icon.IsLoaded then nextImage() end
-                        end)
-                        return
-                    end
-                end
-            end
-        end
-        icon.Image=""
-        addImage(name,fallback)
-        waiting[a],waiting[b]=nextImage,nextImage
-        nextImage()
-        local badge=Instance.new("TextLabel",icon)
-        badge.Size=UDim2.fromScale(1,1)
-        badge.BackgroundColor3=Color3.fromRGB(36,53,75)
-        badge.TextColor3=Color3.fromRGB(172,217,245)
-        badge.TextSize=13
-        badge.Font=Enum.Font.GothamBold
-        badge.ZIndex=icon.ZIndex+1
-        local short=name:gsub("[^A-Z]","")
-        badge.Text=(#short>=2 and short or a:upper()):sub(1,3)
-        Instance.new("UICorner",badge).CornerRadius=UDim.new(0,8)
-        local function sync() badge.Visible=not icon.IsLoaded end
-        icon:GetPropertyChangedSignal("IsLoaded"):Connect(sync)
-        sync()
+    	local a,b=normalize(key),normalize(name)
+    	local tried={}
+    	local pending=false
+    	local function tryNext()
+    		if pending or not icon.Parent then return end
+    		if icon.Image~="" and icon.IsLoaded then return end
+    		local url
+    		for _,pool in ipairs({sources[a] or {},sources[b] or {}}) do
+    			for _,candidate in ipairs(pool) do
+    				if not tried[candidate] then url=candidate break end
+    			end
+    			if url then break end
+    		end
+    		if not url then return end
+    		tried[url]=true
+    		icon.Image=url
+    		pending=true
+    		task.delay(6,function()
+    			pending=false
+    			if not icon.Parent or icon.IsLoaded then return end
+    			local id=url:match("^rbxassetid://(%d+)")
+    			if id then addImage(key,"rbxthumb://type=Asset&id="..id.."&w=150&h=150") end
+    			tryNext()
+    		end)
+    	end
+    	addImage(key,fallback)
+    	waiting[a],waiting[b]=tryNext,tryNext
+    	icon.ImageTransparency=0
+    	icon.Visible=true
+    	tryNext()
     end
     local function inventoryImage(obj)
         if not (obj:IsA("ImageLabel") or obj:IsA("ImageButton")) then return end
@@ -64693,6 +64673,7 @@ do
         icon.Position = UDim2.fromOffset(5, 10)
         icon.ScaleType = Enum.ScaleType.Fit
         icon.ZIndex = summary.ZIndex + 1
+        addImage(key,fallback.Icon)
         indexDefinition(key,def)
         showIcon(icon,key,name,fallback.Icon)
 
@@ -64837,10 +64818,15 @@ do
             content=content and content:FindFirstChild(part)
         end
         if content then
-            connections:Add("lootedIcons",content.DescendantAdded:Connect(function(obj)
-                if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then task.defer(inventoryImage,obj) end
-            end))
-            for _,obj in ipairs(content:GetDescendants()) do inventoryImage(obj) end
+            local function watchImage(obj)
+            	if not (obj:IsA("ImageLabel") or obj:IsA("ImageButton")) then return end
+            	task.defer(inventoryImage,obj)
+            	if obj.Image=="" then
+            		obj:GetPropertyChangedSignal("Image"):Once(function() task.defer(inventoryImage,obj) end)
+            	end
+            end
+            connections:Add("lootedIcons",content.DescendantAdded:Connect(watchImage))
+            for _,obj in ipairs(content:GetDescendants()) do watchImage(obj) end
         end
         repeat
             local success = pcall(updateLoot)
@@ -64980,7 +64966,14 @@ elseif not selectedConfig and isfile("atlas/bss-current.json") and not isfile("a
 	if ok and type(data) == "table" then mergeTable(cfg, data) end
 end
 
-
+do
+	local p=cfg.puffshrooms
+	if tonumber(p.materiallevel) then
+		p.legendarymin,p.mythicmin=tonumber(p.materiallevel),tonumber(p.materiallevel)
+	end
+	p.max,p.min,p.materiallevel=nil,nil,nil
+	cfg.hotbar.protectThird=nil
+end
 if isfile("atlascache-" .. localPlayer.Name .. ".json") then
 	local ok, result = pcall(HttpService.JSONDecode, HttpService, readfile("atlascache-" .. localPlayer.Name .. ".json"))
 
@@ -65777,7 +65770,7 @@ local combinedIconIds = {}
 						tracked.puffshrooms[G] = nil
 					end))
 
-					for G, G in ipairs(workspace.Happenings.Puffshrooms:GetChildren()) do
+					for _, G in ipairs(workspace.Happenings.Puffshrooms:GetChildren()) do
 						tracked.puffshrooms[G] = true
 					end
 				elseif not n then
@@ -65789,11 +65782,10 @@ local combinedIconIds = {}
 			Puffshrooms.AddSwitch("High Level Priority", nil, "puffshrooms", "highlvlpriority")
 			Puffshrooms.AddSwitch("Maintain 100x Blessing", nil, "puffshrooms", "maintain")
 			Puffshrooms.AddSwitch("Use Materials: Legendary", nil, "puffshrooms", "legendaryuse")
+			Puffshrooms.AddSlider("Legendary Min Level", nil, 1, 30, "puffshrooms", "legendarymin", { Left = true })
 			Puffshrooms.AddSwitch("Use Materials: Mythic", nil, "puffshrooms", "mythicuse")
-			Puffshrooms.AddSlider("Materials Min Level", nil, 1, 30, "puffshrooms", "materiallevel", { Left = true })
+			Puffshrooms.AddSlider("Mythic Min Level", nil, 1, 30, "puffshrooms", "mythicmin", { Left = true })
 			Puffshrooms.AddDropdown("Materials List", state.puffItems, nil, nil, "puffshrooms", "materiallist", { Multiple = true, Width = 250 })
-			Puffshrooms.AddSlider("Minimum Level", nil, 1, 30, "puffshrooms", "min", { Left = true })
-			Puffshrooms.AddSlider("Maximum Level", nil, 1, 30, "puffshrooms", "max", { Left = true })
 			Puffshrooms.AddSlider("Minimum Time (seconds)", nil, 1, 60, "puffshrooms", "mintime", { Left = true })
 			Puffshrooms.AddDropdown("Priority Puffs", { "Common", "Rare", "Epic", "Legendary", "Mythic" }, nil, nil, "puffshrooms", "priorityrarity")
             Puffshrooms.AddDropdown("Minimum Rarity", { "Common", "Rare", "Epic" }, nil, nil, "puffshrooms", "rarity")
@@ -68868,14 +68860,15 @@ do
 		local size=ScreenGui.AbsoluteSize
 		if size.X<=0 or size.Y<=0 then return end
 		local minY=math.min(1,38/size.Y)
-		bar.Position=UDim2.fromScale(math.clamp(x,0.36,0.64),math.clamp(y,minY,1))
+		local half=math.min(0.5,bar.Size.X.Offset/(2*size.X))
+		bar.Position=UDim2.fromScale(math.clamp(x,half,1-half),math.clamp(y,minY,1))
 	end
 	local function restorePosition()
 		place(tonumber(cfg.hotbar.x) or 0.5,tonumber(cfg.hotbar.y) or 0.8)
 	end
 	restorePosition()
 	connections:Add("barResize",ScreenGui:GetPropertyChangedSignal("AbsoluteSize"):Connect(restorePosition))
-	bar.Size=UDim2.new(0.72,0,0,38)
+	bar.Size=UDim2.fromOffset(0,38)
 	bar.BackgroundColor3=Color3.fromRGB(15,23,37)
 	bar.BackgroundTransparency=0.16
 	bar.BorderSizePixel=0
@@ -68917,6 +68910,11 @@ do
 		local count=0
 		for i=1,10 do if lookup[selected[i]] then count+=1 end end
 		bar.Visible=cfg.hotbar.enabled and count>0
+		local width=math.min(34+count*132,math.floor(ScreenGui.AbsoluteSize.X*0.92))
+		if bar.Size.X.Offset~=width then
+			bar.Size=UDim2.fromOffset(width,38)
+			if not pointer then restorePosition() end
+		end
 		for i=1,10 do
 			local b=buttons[i]
 			local entry=lookup[selected[i]]
@@ -68948,7 +68946,6 @@ do
 		end)
 	end
 	settings.AddSwitch("Show Hotbar",function() refresh() end,"hotbar","enabled")
-	settings.AddSwitch("Protect BSS slot 3",nil,"hotbar","protectThird")
 	local slot=1
 	local heading=settings.AddLabel("Slot 1")
 	local function updateHeading()
