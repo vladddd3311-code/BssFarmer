@@ -2783,16 +2783,48 @@ do
 						end
 						row:GetPropertyChangedSignal("Size"):Connect(fit); fit()
 					end
+						if row:IsA("TextButton") then
+							row.TextTruncate = Enum.TextTruncate.AtEnd
+							row.ClipsDescendants = true
+						end
 					row.BackgroundColor3=Color3.fromRGB(23,34,57)
 					row.BackgroundTransparency=0.12
 					local corner=row:FindFirstChildOfClass("UICorner") or Instance.new("UICorner",row)
 					corner.CornerRadius=UDim.new(0,8)
+						local function fitCaption(label, reserved)
+							label.AnchorPoint = Vector2.new(0, 0.5)
+							label.Position = UDim2.new(0, 8, 0.5, -1)
+							label.Size = UDim2.new(1, -reserved - 8, 0, 0)
+							label.TextXAlignment = Enum.TextXAlignment.Left
+							label.TextYAlignment = Enum.TextYAlignment.Center
+							label.TextWrapped = true
+							label.AutomaticSize = Enum.AutomaticSize.Y
+							local function resize()
+								if not row.Parent or label.AbsoluteSize.X < 20 then return end
+								local height = math.max(32, math.ceil(label.AbsoluteSize.Y) + 12)
+								if row.Size.Y.Offset ~= height then
+									row.Size = UDim2.new(1, -8, 0, height)
+									folderApi.Refresh()
+								end
+							end
+							label:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
+							task.defer(resize)
+						end
 					local switch=row:FindFirstChild("Switch")
 					if switch then
 						row.Size=UDim2.new(1,-8,0,30)
 						local label=switch:FindFirstChild("Title")
-							if label then label.Parent=row; label.AnchorPoint=Vector2.new(0,0.5); label.Position=UDim2.new(0,8,0.5,0); label.TextYAlignment=Enum.TextYAlignment.Center; label.Size=UDim2.new(1,-56,1,0); label.TextSize=12; label.TextWrapped=true end
-						switch.AnchorPoint=Vector2.new(0,0.5); switch.Position=UDim2.new(1,-46,0.5,0); switch.Size=UDim2.fromOffset(34,18)
+							local info = row:FindFirstChild("Indicator")
+							if info then
+								info.AnchorPoint = Vector2.new(1, 0.5)
+								info.Position = UDim2.new(1, -5, 0.5, 0)
+							end
+							if label then
+								label.Parent = row
+								label.TextSize = 12
+								fitCaption(label, info and 66 or 48)
+							end
+						switch.AnchorPoint=Vector2.new(0,0.5); switch.Position=UDim2.new(1,info and -60 or -42,0.5,0); switch.Size=UDim2.fromOffset(34,18)
 						switch.BackgroundTransparency=0
 						local capsule=switch:FindFirstChildOfClass("UICorner") or Instance.new("UICorner",switch); capsule.CornerRadius=UDim.new(1,0)
 						local knob=Instance.new("Frame"); knob.Size=UDim2.fromOffset(12,12); knob.BackgroundColor3=Color3.fromRGB(241,245,255); knob.BorderSizePixel=0; knob.Parent=switch
@@ -2805,10 +2837,20 @@ do
 						switch:GetPropertyChangedSignal("Text"):Connect(update); update()
 					elseif row.Name=="Slider" then
 						row.ClipsDescendants=true
-						row.Title.Size=UDim2.new(1,-60,1,0)
-						row.Title.Position=UDim2.fromOffset(8,0)
-						row.Title.TextXAlignment=Enum.TextXAlignment.Left
-						row.Title.TextSize=11; row.Value.TextSize=11
+							local value = row.Value
+							value.AnchorPoint = Vector2.new(1, 0.5)
+							value.Position = UDim2.new(1, -8, 0.5, -1)
+							value.Size = UDim2.fromOffset(44, 20)
+							value.TextXAlignment = Enum.TextXAlignment.Right
+							value.TextScaled = true
+							local limit = Instance.new("UITextSizeConstraint", value)
+							limit.MaxTextSize = 12
+							limit.MinTextSize = 6
+							row.Title.TextSize = 12
+							fitCaption(row.Title, 60)
+
+
+
 					end
 					folderApi.Refresh()
 				end)
@@ -2825,6 +2867,8 @@ do
 			end
 
 			textButton.Text = "   " .. folderName
+			textButton.TextTruncate = Enum.TextTruncate.AtEnd
+			textButton.Size = UDim2.new(1, -28, 0, 22)
 			clone4.BackgroundColor3=Color3.fromRGB(20,30,48)
 			clone4.BackgroundTransparency=0.25
 			local cardCorner=Instance.new("UICorner",clone4); cardCorner.CornerRadius=UDim.new(0,9)
@@ -3568,7 +3612,7 @@ do
 				local lastValue = nil
 				local configTable = configSource and type(configSource) == "string" and cfg[configSource] or configSource
 				local title2 = clone5.Title
-				title2.Text = left and "   " .. sliderTitle or sliderTitle
+				title2.Text = sliderTitle
 
 				if left then
 					title2.TextXAlignment = Enum.TextXAlignment.Left
@@ -3619,7 +3663,7 @@ do
 				end
 
 				sliderApi.SetTitle = function(newTitle)
-					title2.Text = "   " .. newTitle
+					title2.Text = newTitle
 				end
 
 				if configSource then
@@ -64453,6 +64497,7 @@ do
                     state.switchingMode = false
                 end)
                 mods.Toggle(true, true)
+		local starsPanel = farming.AddFolder("Stars & Precision")
                 local farmFolder = farming.AddFolder("Farm Settings")
 				local convertFolder = farming.AddFolder("Convert Settings")
 				local guidingStarFolder = farming.AddFolder("Guiding Star Settings")
@@ -64596,7 +64641,7 @@ do
 				end, "autofarm", "prioritysmiley", { Tooltip = "Collect the smiley first when enough duplicated tokens exist in its field. With 4 seconds left, the minimum is ignored." })
 				farmFolder.AddSlider("Smiley Minimum Duped Tokens", nil, 1, 10, "autofarm", "smileyminimumdupes", { Left = true })
 
-				farmFolder.AddSlider("Smiley Token Wait Duration (secs)", nil, 0, 8, "autofarm", "smileytime", { Left = true })
+				farmFolder.AddSlider("Smiley Token Wait (s)", nil, 0, 8, "autofarm", "smileytime", { Left = true })
 
 				farmFolder.AddSwitch("Farm Fires", function(n)
 					watchFlames(n)
@@ -64618,10 +64663,10 @@ do
 
 				farmFolder.AddSwitch("Farm Meteor Showers", nil, "autofarm", "farmmeteorshowers")
 
-	farmFolder.AddSwitch("Pop Star Speed", nil, "autofarm", "speedpop")
-	farmFolder.AddSwitch("Scorching Star Speed", nil, "autofarm", "speedscorch")
-	farmFolder.AddSwitch("Gummy Star Speed", nil, "autofarm", "speedgummy")
-	farmFolder.AddSlider("Star Walk Speed", nil, 30, 150, "autofarm", "starspeed", { Left = true })
+	starsPanel.AddSwitch("Pop Star Speed", nil, "autofarm", "speedpop")
+	starsPanel.AddSwitch("Scorching Star Speed", nil, "autofarm", "speedscorch")
+	starsPanel.AddSwitch("Gummy Star Speed", nil, "autofarm", "speedgummy")
+	starsPanel.AddSlider("Star Walk Speed", nil, 30, 150, "autofarm", "starspeed", { Left = true })
 	do
 		local owner, previous, applied
 		local function restore()
@@ -64656,15 +64701,15 @@ do
 			end
 		end)
 	end
-				farmFolder.AddSwitch("Farm Precise", function(n)
+				starsPanel.AddSwitch("Farm Precise", function(n)
 					watchStations(n)
 				end, "autofarm", "farmprecise")
 
-				farmFolder.AddSwitch("Farm Precise Mark", function(n)
+				starsPanel.AddSwitch("Farm Precise Mark", function(n)
 					watchStations(n)
 				end, "autofarm", "farmprecisemark")
-	farmFolder.AddSwitch("Mark Only at 10x", nil, "autofarm", "markat10x", { Tooltip = "Wait for x10 Precision before taking purple Precise Marks." })
-				farmFolder.AddSwitch("Track Precise", function(n)
+	starsPanel.AddSwitch("Mark Only at 10x", nil, "autofarm", "markat10x", { Tooltip = "Wait for x10 Precision before taking purple Precise Marks." })
+				starsPanel.AddSwitch("Track Precise", function(n)
 					if n then
 						local n, q = pcall(function()
 							local P = require(ReplicatedStorage.LocalFX).ClientRun
@@ -64696,8 +64741,9 @@ which bees and get all 3 targets if
 2 were hit by mistake while getting mark]],
 				})
 
-				farmFolder.AddSlider("Minimum Time Left To Farm Precise (secs)", nil, 0, 60, "autofarm", "precisemin", { Left = true })
-
+				starsPanel.AddSlider("Minimum Time Left To Farm Precise (secs)", nil, 0, 60, "autofarm", "precisemin", { Left = true })
+		starsPanel.Toggle(true)
+		ui.Notify("BssFarmer", "Farming > Stars & Precision")
 				farmFolder.AddSwitch("Farm Puppy Ball", function(n)
 					if n and not connections:Get("puppyball") then
 						connections:Add("puppyball", workspace.ChildAdded:Connect(function(H)
