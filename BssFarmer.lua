@@ -45557,11 +45557,11 @@ function tokenSys.waitForPrecision()
 	return not (precision and precision.Text and precision.Text.Text == "x10")
 end
 
-function tokenSys.pickPetal(opts)
+function tokenSys.pickPetal(opts, visited)
 	if not (cfg.autofarm.farmblooms or cfg.autofarm.farmpetals or opts.petals) then return end
 	local best, shortest
 	for k in pairs(tracked.petals) do
-		if touchedMarks[k] or (k.Name ~= true and not k.Parent) then continue end
+		if (visited and visited[k]) or touchedMarks[k] or (k.Name ~= true and not k.Parent) then continue end
 		local pos = k.Position
 		if not pos then continue end
 		local inField = (k.Name == true and k.ZoneName == currentFieldName and currentFieldName ~= nil)
@@ -45573,33 +45573,34 @@ function tokenSys.pickPetal(opts)
 	end
 	return best
 end
-
-function tokenSys.collectPetal(petal)
-	local deadline, nextMove = os.clock() + 3, 0
-	local nearSince
-	while tracked and tracked.petals[petal] and os.clock() < deadline do
-		if not state or state.stop or state.fasttween or getHumanoid().Health <= 0 then return end
-		if petal.Name ~= true and not petal.Parent then break end
-		local pos, now = petal.Position, os.clock()
-		if distanceTo(pos, true) <= 1.25 then
-			nearSince = nearSince or now
-			if now - nearSince >= 0.25 then
-				if petal.Name == true then tracked.petals[petal] = nil end
+function tokenSys.collectPetal(petal, opts)
+	local visited = {}
+	local deadline = os.clock() + 3
+	while tracked and petal and os.clock() < deadline do
+		local target = petal
+		visited[target] = true
+		local nextMove = 0
+		while tracked and tracked.petals[target] and os.clock() < deadline do
+			if not state or state.stop or state.fasttween or getHumanoid().Health <= 0 then return end
+			if target.Name ~= true and not target.Parent then break end
+			local pos, now = target.Position, os.clock()
+			if distanceTo(pos, true) <= 1.25 then
+				if target.Name == true then tracked.petals[target] = nil end
 				break
 			end
-		else
-			nearSince = nil
+			if now >= nextMove then
+				farmMoveTo(Vector3.new(pos.X, getRootPart().Position.Y, pos.Z))
+				nextMove = now + 0.05
+			end
+			RunService.Heartbeat:Wait()
 		end
-		if now >= nextMove then
-			farmMoveTo(Vector3.new(pos.X, getRootPart().Position.Y, pos.Z))
-			nextMove = now + 0.12
+		if not tracked then return end
+		if tracked.petals[target] then
+			touchedMarks[target] = true
+			task.delay(0.3, function() touchedMarks[target] = nil end)
 		end
-		RunService.Heartbeat:Wait()
-	end
-	-- Removal events own the lifetime. Retry a missed pickup after a short pause.
-	if tracked and tracked.petals[petal] then
-		touchedMarks[petal] = true
-		task.delay(0.45, function() touchedMarks[petal] = nil end)
+		-- Issue the next movement in the same frame as pickup.
+		petal = tokenSys.pickPetal(opts, visited)
 	end
 	return true
 end
@@ -51068,7 +51069,7 @@ end
 		end
 		if not options.loot and not options.rbc and not options.nowait then
 			local petal = tokenSys.pickPetal(options)
-			if petal then return tokenSys.collectPetal(petal) end
+			if petal then return tokenSys.collectPetal(petal, options) end
 		end
             local bomb = tokenSys.helperBomb(options)
             if bomb then return collectObject(bomb, "fuzzbombs", 2, nil, true, nil, nil, nil, options) end
@@ -51150,7 +51151,7 @@ end
 			end
 
 			if targetKind == "Petal" then
-			return tokenSys.collectPetal(targetObject)
+			return tokenSys.collectPetal(targetObject, options)
 			end
 
 			if targetKind == "Cloud" then
