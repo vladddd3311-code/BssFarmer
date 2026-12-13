@@ -1,5 +1,5 @@
 -- discord.gg/syncrypt
-
+local function startBssFarmer(selectedConfig)
 if _G.loading then return end
 _G.loading = true
 
@@ -64371,7 +64371,10 @@ end
 
 writefile("atlas/default.json", state.encodeSettings())
 
-if isfile("atlas-" .. localPlayer.Name .. ".json") then
+			if selectedConfig then
+				state.config = "bss-current"
+				mergeTable(cfg, selectedConfig)
+			elseif isfile("atlas-" .. localPlayer.Name .. ".json") then
 	local lastConfigName = readfile("atlas-" .. localPlayer.Name .. ".json")
 
 	if isfile("atlas/" .. lastConfigName) then
@@ -64404,10 +64407,10 @@ if not state.config then
 	end
 end
 
-if _G.BssFarmerPendingConfig then
+			if not selectedConfig and _G.BssFarmerPendingConfig then
 	mergeTable(cfg, _G.BssFarmerPendingConfig)
 	_G.BssFarmerPendingConfig = nil
-elseif isfile("atlas/bss-current.json") and not isfile("atlas-" .. localPlayer.Name .. ".json") then
+elseif not selectedConfig and isfile("atlas/bss-current.json") and not isfile("atlas-" .. localPlayer.Name .. ".json") then
 	local ok, data = pcall(HttpService.JSONDecode, HttpService, readfile("atlas/bss-current.json"))
 	if ok and type(data) == "table" then mergeTable(cfg, data) end
 end
@@ -67050,24 +67053,24 @@ more accurate dodging]],
                     local function reloadWith(data)
                         if configReloadBusy then return end
                         if type(data) ~= "table" then ui.Notify("Config", "Не удалось прочитать конфиг"); return end
-                        local environment = type(getgenv) == "function" and getgenv() or _G
-                        local source = environment.BssFarmerSource
-                        if type(source) ~= "string" or source == "" then
-                            ui.Notify("Config", "Запусти Atlas новым execute-кодом для автозагрузки конфигов.")
-                            return
-                        end
-                        local compiled, run = pcall(loadstring, source)
-                        if not compiled or type(run) ~= "function" then ui.Notify("Config", "Не удалось подготовить перезапуск Atlas."); return end
+
+
+
+
+
+
+
+
                         local ok = pcall(function()
                             writefile("atlas/bss-current.json", HttpService:JSONEncode(data))
                             writefile("atlas-" .. localPlayer.Name .. ".json", "bss-current.json")
                         end)
                         if not ok then ui.Notify("Config", "Не удалось сохранить выбранный конфиг"); return end
                         configReloadBusy = true
-                        _G.BssFarmerPendingConfig = data
+
                         _G.loading = false
                         task.spawn(function()
-                            local restarted, err = pcall(run)
+                            local restarted, err = pcall(startBssFarmer, data)
                             if not restarted then
                                 configReloadBusy = false
                                 _G.loading = false
@@ -68151,3 +68154,5 @@ Are you sure you want to enable it?]])
 	end
 end
 
+end
+return startBssFarmer()
