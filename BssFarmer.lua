@@ -1,5 +1,5 @@
 -- discord.gg/syncrypt
-local function startBssFarmer(selectedConfig)
+local function startBssFarmer(selectedConfig, selectedName)
 if _G.loading then return end
 _G.loading = true
 
@@ -77,11 +77,12 @@ local cfg = {
 		autopopstar = true,
 		autogummystar = true,
 		autoxflame = false,
-		xflametokens = 0,
+		xflametokens = 25,
+		standscorch = false,
 		tokentiming = false,
 		prioritybees = false,
 		autoscorchingstar = true,
-		scorchingscore = 0,
+		scorchingscore = 130,
 		autoguidingstar = false,
 		guidingfieldblacklist = false,
 		smileytime = 4,
@@ -91,7 +92,7 @@ local cfg = {
 		smileyminimumdupes = 1,
 		farmcombococonuts = true,
 		combofield = false,
-		comboamount = 0,
+		comboamount = 23,
 		farmblooms = false,
 		farmpetals = true,
 		farmbubbles = false,
@@ -250,6 +251,7 @@ local cfg = {
 		fieldsblacklist = false,
 		required = false,
 		wanted = 1,
+		diceminseconds = 100,
 		min = 1,
 	},
 	convert = {
@@ -291,6 +293,9 @@ local cfg = {
 		windymax = 25,
 		windymin = 1,
 		donatevials = false,
+		vialminimum = 5,
+		windylimit = false,
+		windydaily = 5,
 		killLadybug = false,
 		killRhinoBeetle = false,
 		killSpider = false,
@@ -1230,7 +1235,13 @@ end
 local function saveConfig(cacheOnly)
     if state.switchingMode and not cacheOnly then return end
 	if not cacheOnly then
-		writefile("atlas/bss-current.json", state.encodeSettings())
+		if not state.configReady then return end
+		local encoded=state.encodeSettings()
+		writefile("atlas/bss-current.json",encoded)
+		local name=state.activeProfile
+		if name and name~="default" and name~="bss-current" and not name:find("[/\\:]") and isfile("atlas/"..name..".json") then
+			writefile("atlas/"..name..".json",encoded)
+		end
 	else
 		writefile("atlascache-" .. localPlayer.Name .. ".json", HttpService:JSONEncode(cache))
 	end
@@ -1673,6 +1684,18 @@ do
 		["Argument: Wait in seconds, Repeat 1–100, Call by saved name. Set/Add: count 1. If variable: count >= 3. Notify: {count}."]="Wait — секунды, Repeat — 1–100, Call — имя функции. Set/Add: count 1. If variable: count >= 3. Notify: {count}.",
 		["Variables start at 0 and reset on reload. Call runs the saved steps without checking the trigger."]="Переменные сбрасываются при загрузке. Call вызывает шаги без проверки условий запуска.",
 		["Run once ignores conditions. Switches keep their new state. Use an inverted rule to switch back."]="Разовый запуск игнорирует условия. Для возврата настроек создайте обратное правило.",
+	["Legendary Materials"]="Легендарные • материалы",
+	["Mythic Materials"]="Мифические • материалы",
+	["Legendary Min Level"]="Мин. ур. легендарного",
+	["Mythic Min Level"]="Мин. ур. мифического",
+	["Materials List"]="Список материалов",
+	["Stand In Mark To Build Scorching Boost Tokens"]="Стоять в метке для накопления Scorching Boost",
+	["Auto Line Up X-Flame (>= 18)"]="Автовыравнивание X-Flame (от 18)",
+	["Change Field (Alt)"]="Сменить поле (Alt)",
+	["Stop Farming Degraded Loot"]="Остановиться при снижении наград",
+	["Max Daily Kills"]="Лимит побед в сутки",
+	["Min Amount To Donate"]="Мин. для пожертвования",
+	["Min Time Left To Roll Dice"]="Мин. остаток буста для кубиков (сек.)",
 	}
 	local bound=setmetatable({}, {__mode="k"})
 	function ui.tr(key)
@@ -3063,16 +3086,20 @@ do
 							label.Size = UDim2.new(1, -reserved - 8, 0, 0)
 							label.TextXAlignment = Enum.TextXAlignment.Left
 							label.TextYAlignment = Enum.TextYAlignment.Center
+							label.TextTruncate = Enum.TextTruncate.None
 							label.TextWrapped = true
-							label.AutomaticSize = Enum.AutomaticSize.Y
+							label.AutomaticSize = Enum.AutomaticSize.None
 							local function resize()
 								if not row.Parent or label.AbsoluteSize.X < 20 then return end
-								local height = math.max(32, math.ceil(label.AbsoluteSize.Y) + 12)
+								local bounds=game:GetService("TextService"):GetTextSize(label.Text,label.TextSize,label.Font,Vector2.new(math.max(1,label.AbsoluteSize.X-5),1000))
+								if label.Size.Y.Offset ~= bounds.Y+4 then label.Size=UDim2.new(1,-reserved-8,0,bounds.Y+4) end
+								local height = math.max(32, math.ceil(bounds.Y) + 12)
 								if row.Size.Y.Offset ~= height then
 									row.Size = UDim2.new(1, -8, 0, height)
 									folderApi.Refresh()
 								end
 							end
+							label:GetPropertyChangedSignal("Text"):Connect(resize)
 							label:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
 							task.defer(resize)
 						end
@@ -6684,6 +6711,11 @@ do
 				return
 			end
 
+			for _,station in ipairs(Stations:GetChildren()) do
+				local sign=station:FindFirstChild("Sign")
+				local decal=sign and sign:FindFirstChild("FrontDecal")
+				if decal and decal.Texture:match("8173559749$") then tracked.precisemark[station]=true end
+			end
 			connections:Add("stations", Stations.ChildAdded:Connect(function(child)
 				local Sign = child:FindFirstChild("Sign")
 
@@ -43197,7 +43229,11 @@ do
 						end
 					end
 
-					if chosenBooster == "Loaded Dice" or not (not chosenBooster or not inventory:Has({ Glitter = 1, ["Field Dice"] = 1 }, true, true)) then
+					if (chosenBooster == "Loaded Dice" or chosenBooster == "Field Dice") and topBoostField
+						and topBoostField.percent * 900 < cfg.boosters.diceminseconds then
+						return
+					end
+					if chosenBooster and inventory:Has({ [chosenBooster] = 1 }, true, true) then
 						if chosenBooster == "Glitter" or chosenBooster == "Loaded Dice" then
 							setField(field)
 							goToField()
@@ -45844,7 +45880,29 @@ function tokenSys.waitForPrecision()
 	local precision = buffs.Precision
 	return not (precision and precision.Text and precision.Text.Text == "x10")
 end
-
+function tokenSys.holdScorchMark(options)
+	local config = cfg.autofarm
+	if not config.standscorch or not config.farmprecisemark or buffs["Scorching Star Aura"]
+		or options.combo or options.loot or options.petals or options.dupedtokensquest
+		or not currentField or tokenSys.waitForPrecision() then return false end
+	local nearest, distance
+	for id in pairs(tracked.precisemark) do
+		local base
+		if typeof(id) == "Instance" then
+			base = id.Parent and id:FindFirstChild("Base")
+		else
+			base = tracked.marks[id]
+		end
+		if base and base ~= true and getFieldAt(base.Position)==currentField then
+			local d = distanceTo(base.Position,true)
+			if not distance or d < distance then nearest, distance = base.Position, d end
+		end
+	end
+	if not nearest then return false end
+	local root = getRootPart().Position
+	farmMoveTo(Vector3.new(nearest.X,root.Y,nearest.Z))
+	return true
+end
 function tokenSys.pickPetal(opts, visited)
 	if not (cfg.autofarm.farmblooms or cfg.autofarm.farmpetals or opts.petals) then return end
 	local best, shortest
@@ -45937,7 +45995,7 @@ end
 
 					if not (not Icon or Icon.Image ~= "rbxassetid://2594637519") then
 						if Icon.ImageTransparency == 0 then
-							local passiveCount = tonumber(BG.Text.Text)
+							local passiveCount = tonumber(BG.Text.Text:match("%d+")) or 0
 
 							if passiveCount >= 18 and tokenSys.scorchingReady() then
 								opts.origin = position
@@ -46284,6 +46342,7 @@ end
 				end
 
 				local comboamount = autofarm.comboamount
+				if comboamount >= 100 then comboamount = 0 end
 				local comboamount2 = tracked.comboamount
 
 				if not (comboamount == 0 or not comboamount2) then
@@ -48253,6 +48312,7 @@ end
 			end
 
 			local comboamount = autofarm.comboamount
+			if comboamount >= 100 then comboamount = 0 end
 			local comboamount2 = tracked.comboamount
 
 			if comboamount ~= 0 then
@@ -53828,7 +53888,7 @@ end
 				if not donateItem and cfg.combat.donatevials then
 					shrineamount = inventory:Get("Cloud Vial")
 
-					if not (not shrineamount or not (shrineamount >= 3)) then
+					if shrineamount and shrineamount >= cfg.combat.vialminimum then
 						donateItem = "Cloud Vial"
 					end
 				end
@@ -57641,7 +57701,39 @@ do
 
 	local v127, v128, v129
 
+	function state.windyCapped()
+		local today = math.floor(os.time()/86400)
+		if not cache.windyDaily or cache.windyDaily.day ~= today then
+			cache.windyDaily = {day=today,count=0}
+		end
+		return cfg.combat.windylimit and cache.windyDaily.count >= cfg.combat.windydaily
+	end
 	do
+		local counted = setmetatable({}, {__mode="k"})
+		function state.watchWindy(field)
+			if state.windyCapped() then return false end
+			for mob in pairs(tracked.windymob) do
+				local level = mob:FindFirstChild("Level")
+				local root = mob:FindFirstChild("HumanoidRootPart")
+				local human = mob:FindFirstChildOfClass("Humanoid")
+				if not level or not root or getFieldAt(root.Position) ~= field then continue end
+				if level.Value < cfg.combat.windymin or level.Value > cfg.combat.windymax then return false end
+				if human and not counted[mob] and human.Health > 0 then
+					counted[mob] = true
+					human.Died:Once(function()
+						if not state or not tracked or not cfg.combat.killwindy or not cfg.autofarm.enabled or state.stop then return end
+						if getFieldAt(getRootPart().Position) ~= field then return end
+						state.windyCapped()
+						cache.windyDaily.count += 1
+						discord.stats["Total Windy Kills"] += 1
+						saveConfig(true)
+					end)
+				end
+			end
+			return true
+		end
+	end
+do
 		local function v130(v131, v132, v133)
 			if v132 then
 				for k in pairs(tracked.clouds) do
@@ -57655,6 +57747,7 @@ do
 
 			if not v133 then
 				for k in pairs(tracked.windymob) do
+					if not k:FindFirstChild("Level") or not k:FindFirstChild("HumanoidRootPart") then continue end
 					local value = k.Level.Value
 					if cfg.combat.windymin <= value and value <= cfg.combat.windymax and (not v131 or getFieldAt(k.HumanoidRootPart.Position) == v131) then
 						return true
@@ -58391,8 +58484,9 @@ do
 				end
 			end
 
-			if combat.killwindy then
+			if combat.killwindy and not state.windyCapped() then
 				for k in pairs(tracked.windy) do
+					if state.windyCapped() then break end
 					local field2 = getFieldAt(k.Position)
 					local v132 = false
 					local v133 = 0
@@ -58411,8 +58505,6 @@ do
 						setField(field2.Name)
 						goToField()
 						local now = os.clock()
-						local stats = discord.stats
-						stats["Total Windy Kills"] = stats["Total Windy Kills"] + 1
 						local exitTo3 = nil
 
 						while true do
@@ -58513,8 +58605,6 @@ do
 												break
 											end
 											logger.log("Windy Bee: Found in", field.Name)
-											local stats2 = discord.stats
-											stats2["Total Windy Kills"] = stats2["Total Windy Kills"] + 1
 										end
 
 										task.wait(5)
@@ -58527,7 +58617,7 @@ do
 								field2 = nil
 							end)
 
-							while not (not cfg.combat.killwindy or not k.Parent or not field2) do
+							while cfg.combat.killwindy and k.Parent and field2 and state.watchWindy(field2) do
 								if not RunService.Heartbeat:Wait() then
 									break
 								end
@@ -63623,7 +63713,12 @@ do
 				end
 			end
 
-			if not (not autofarm.farmcombococonuts or not autofarm.combofield) then
+			local combo = tracked.comboamount
+			local capped = autofarm.comboamount > 0 and autofarm.comboamount < 100 and combo
+				and os.clock()-combo.time <= 30 and combo.amount >= autofarm.comboamount
+			if capped or not autofarm.farmcombococonuts or not autofarm.combofield then
+				state.combofield, state.combococonut = nil, nil
+			else
 				for k in pairs(tracked.combococonuts) do
 					if (k.Name == true and k.Points or tonumber(string.match(k.GuiAttach.Gui.TextLabel.Text, "%d+")) or 0) > 0 then
 						state.combococonut = os.clock()
@@ -63740,6 +63835,9 @@ do
 					input:handleShiftLock(true)
 				end
 
+				if tokenSys.holdScorchMark(options) then
+					return
+				end
 				if not autofarm.patternenabled or not (not autofarm.patternblacklist or not autofarm.patternblacklist[currentFieldName]) then
 					if not autofarm.farmposenabled then
 						farmStep(options)
@@ -64923,7 +65021,8 @@ end
 writefile("atlas/default.json", state.encodeSettings())
 
 			if selectedConfig then
-				state.config = "bss-current"
+				state.config = selectedName or "bss-current"
+				state.activeProfile = selectedName
 				mergeTable(cfg, selectedConfig)
 			elseif isfile("atlas-" .. localPlayer.Name .. ".json") then
 	local lastConfigName = readfile("atlas-" .. localPlayer.Name .. ".json")
@@ -64935,18 +65034,17 @@ writefile("atlas/default.json", state.encodeSettings())
 			warn(result)
 			ui.Notify("Config Error", "Failed to load config")
 		else
-			state.config = string.gsub(lastConfigName, ".json", "")
+			state.config = lastConfigName:gsub("%.json$", "")
+			if state.config ~= "bss-current" and state.config ~= "default" then state.activeProfile=state.config end
 			mergeTable(cfg, result)
 		end
 	end
 end
 
 if not state.config then
-	state.config = "Config 1"
+	state.config = "bss-current"
 
-	if not isfile("atlas/Config 1.json") then
-		saveConfig()
-	else
+	if not isfile("atlas/bss-current.json") and isfile("atlas/Config 1.json") then
 		local ok, result = pcall(HttpService.JSONDecode, HttpService, readfile("atlas/Config 1.json"))
 
 		if not ok then
@@ -64961,7 +65059,7 @@ end
 			if not selectedConfig and _G.BssFarmerPendingConfig then
 	mergeTable(cfg, _G.BssFarmerPendingConfig)
 	_G.BssFarmerPendingConfig = nil
-elseif not selectedConfig and isfile("atlas/bss-current.json") and not isfile("atlas-" .. localPlayer.Name .. ".json") then
+elseif not selectedConfig and state.config=="bss-current" and isfile("atlas/bss-current.json") then
 	local ok, data = pcall(HttpService.JSONDecode, HttpService, readfile("atlas/bss-current.json"))
 	if ok and type(data) == "table" then mergeTable(cfg, data) end
 end
@@ -65228,6 +65326,7 @@ do
 				farmFolder.AddSwitch("Farm Precise Mark", function(n)
 					watchStations(n)
 				end, "autofarm", "farmprecisemark")
+	farmFolder.AddSwitch("Stand In Mark To Build Scorching Boost Tokens", nil, "autofarm", "standscorch", { Tooltip = "Stay in a Precise Mark until Scorching Star activates." })
 	farmFolder.AddSwitch("Mark Only at 10x", nil, "autofarm", "markat10x", { Tooltip = "Wait for x10 Precision before taking purple Precise Marks." })
 				farmFolder.AddSwitch("Track Precise", function(n)
 					if n then
@@ -65278,7 +65377,7 @@ which bees and get all 3 targets if
 				end, "autofarm", "autoscorchingstar")
 
 				farmFolder.AddSlider("Maximum Scorching Score", nil, 0, 250, "autofarm", "scorchingscore", { Left = true })
-				farmFolder.AddSwitch("Auto Line Up X-Flame", function(enabled) tokenSys.watchAbilities(enabled) end, "autofarm", "autoxflame")
+				farmFolder.AddSwitch("Auto Line Up X-Flame (>= 18)", function(enabled) tokenSys.watchAbilities(enabled) end, "autofarm", "autoxflame")
 				farmFolder.AddSlider("Minimum Scorching Tokens To Line Up", nil, 0, 29, "autofarm", "xflametokens", { Left = true })
 				farmFolder.AddSwitch("Auto Gummy Star", nil, "autofarm", "autogummystar")
 
@@ -65289,9 +65388,10 @@ which bees and get all 3 targets if
 				farmFolder.AddSwitch("Farm Petals", nil, "autofarm", "farmpetals")
 				farmFolder.AddSwitch("Farm Bubbles", nil, "autofarm", "farmbubbles")
 				farmFolder.AddSwitch("Farm Coconuts", nil, "autofarm", "farmcoconuts")
-				farmFolder.AddSwitch("Farm Combo Coconuts", nil, "autofarm", "farmcombococonuts", { Tooltip = "Maximum Combo 0 = No Limit" })
-				farmFolder.AddSlider("Maximum Combo Amount", nil, 0, 20, "autofarm", "comboamount", { Left = true })
-				farmFolder.AddSwitch("Change Field During Combo (Alt)", nil, "autofarm", "combofield")
+				farmFolder.AddSwitch("Farm Combo Coconuts", nil, "autofarm", "farmcombococonuts")
+				farmFolder.AddSwitch("Change Field (Alt)", nil, "autofarm", "combofield")
+				farmFolder.AddSlider("Maximum Combo Amount", nil, 0, 100, "autofarm", "comboamount", { Left = true })
+				farmFolder.AddLabel("Set to 100 to always farm. 0 also keeps the old unlimited mode.")
 
 				farmFolder.AddSwitch("Farm Duped Tokens", function(n)
 					watchDupedTokens(n)
@@ -65781,9 +65881,9 @@ local combinedIconIds = {}
 
 			Puffshrooms.AddSwitch("High Level Priority", nil, "puffshrooms", "highlvlpriority")
 			Puffshrooms.AddSwitch("Maintain 100x Blessing", nil, "puffshrooms", "maintain")
-			Puffshrooms.AddSwitch("Use Materials: Legendary", nil, "puffshrooms", "legendaryuse")
+			Puffshrooms.AddSwitch("Legendary Materials", nil, "puffshrooms", "legendaryuse")
 			Puffshrooms.AddSlider("Legendary Min Level", nil, 1, 30, "puffshrooms", "legendarymin", { Left = true })
-			Puffshrooms.AddSwitch("Use Materials: Mythic", nil, "puffshrooms", "mythicuse")
+			Puffshrooms.AddSwitch("Mythic Materials", nil, "puffshrooms", "mythicuse")
 			Puffshrooms.AddSlider("Mythic Min Level", nil, 1, 30, "puffshrooms", "mythicmin", { Left = true })
 			Puffshrooms.AddDropdown("Materials List", state.puffItems, nil, nil, "puffshrooms", "materiallist", { Multiple = true, Width = 250 })
 			Puffshrooms.AddSlider("Minimum Time (seconds)", nil, 1, 60, "puffshrooms", "mintime", { Left = true })
@@ -65902,9 +66002,12 @@ local combinedIconIds = {}
 					end
 				end, "combat", "killwindy")
 
-				controls["Auto Donate Cloud Vials"] = windyFolder.AddSwitch("Auto Donate Cloud Vials", nil, "combat", "donatevials", { Tooltip = "Auto toys also needs to be enabled" })
 				windyFolder.AddSlider("Min Level", nil, 1, 25, "combat", "windymin", { Left = true })
 				windyFolder.AddSlider("Max Level", nil, 1, 25, "combat", "windymax", { Left = true })
+				windyFolder.AddSwitch("Stop Farming Degraded Loot", nil, "combat", "windylimit", { Tooltip = "Stop after the daily kill limit tracked by this device. Resets at 00:00 UTC." })
+				windyFolder.AddSlider("Max Daily Kills", nil, 1, 50, "combat", "windydaily", { Left = true })
+				controls["Auto Donate Cloud Vials"] = windyFolder.AddSwitch("Auto Donate Cloud Vials", nil, "combat", "donatevials", { Tooltip = "Auto toys also needs to be enabled" })
+				windyFolder.AddSlider("Min Amount To Donate", nil, 1, 10, "combat", "vialminimum", { Left = true })
 				controls["Auto Coconut Crab"] = crabFolder.AddSwitch("Auto Kill Coconut Crab", nil, "combat", "killcrab")
 				local crabMethodDropdown = nil
 
@@ -66515,6 +66618,8 @@ local combinedIconIds = {}
 
 				Boosters.AddSlider("Minimum Field Boost To Farm", nil, 1, 4, "boosters", "min", { Left = true })
 				Boosters.AddSlider("Wanted Field Boost", nil, 1, 4, "boosters", "wanted", { Left = true })
+				Boosters.AddSlider("Min Time Left To Roll Dice", nil, 0, 900, "boosters", "diceminseconds", { Left = true })
+				Boosters.AddLabel("Seconds left on the active field boost. 0 disables the timer.")
 				Dispensers.AddSwitch("Auto Blueberry Dispenser", nil, "dispensers", "blueberry", { Group = true })
 				Dispensers.AddSwitch("Auto Honey Dispenser", nil, "dispensers", "honey", { Group = true })
 				Dispensers.AddSwitch("Auto Strawberry Dispenser", nil, "dispensers", "strawberry", { Group = true })
@@ -67697,7 +67802,7 @@ more accurate dodging]],
                     local nickname=create("TextBox",{Size=UDim2.new(1,0,0,30),Text=localPlayer.Name,PlaceholderText="Roblox username",Font=Enum.Font.GothamBold,TextSize=11,TextColor3=Color3.fromRGB(235,241,255),BackgroundColor3=Color3.fromRGB(18,28,49),BorderSizePixel=0,ClearTextOnFocus=false},box)
                     rounded(nickname,8)
                     local configReloadBusy = false
-                    local function reloadWith(data)
+local function reloadWith(data,profile)
                         if configReloadBusy then return end
                         if type(data) ~= "table" then ui.Notify("Config", "Не удалось прочитать конфиг"); return end
 
@@ -67710,16 +67815,18 @@ more accurate dodging]],
 
                         local ok = pcall(function()
                             writefile("atlas/bss-current.json", HttpService:JSONEncode(data))
-                            writefile("atlas-" .. localPlayer.Name .. ".json", "bss-current.json")
+writefile("atlas-" .. localPlayer.Name .. ".json", (profile or "bss-current")..".json")
                         end)
                         if not ok then ui.Notify("Config", "Не удалось сохранить выбранный конфиг"); return end
-                        configReloadBusy = true
+configReloadBusy = true
+state.configReady=false
 
                         _G.loading = false
                         task.spawn(function()
-                            local restarted, err = pcall(startBssFarmer, data)
+local restarted, err = pcall(startBssFarmer, data,profile)
                             if not restarted then
-                                configReloadBusy = false
+configReloadBusy = false
+if state then state.configReady=true end
                                 _G.loading = false
                                 warn("[Config] Reload failed: " .. tostring(err))
                             end
@@ -67738,7 +67845,8 @@ more accurate dodging]],
                         for _,name in ipairs(names) do
                             local row=create("Frame",{Size=UDim2.new(1,0,0,40),BackgroundColor3=Color3.fromRGB(23,34,57),BorderSizePixel=0},box)
                             rounded(row,8); table.insert(rows,row)
-                            local load=button(row,name=="Preset 1" and "Config 1" or name,UDim2.new(1,-78,1,0)); load.TextSize=11
+local load=button(row,name=="Preset 1" and "Config 1" or name,UDim2.new(1,-78,1,0)); load.TextSize=11
+if name==state.activeProfile then load.Text="✓ "..name end
                             row.Size=UDim2.new(1,0,0,70)
                             load.Size=UDim2.new(1,-112,0,36)
                             local bind=button(row,"Bind to username",UDim2.new(1,-12,0,26)); bind.Position=UDim2.fromOffset(6,39); bind.TextSize=10
@@ -67763,9 +67871,20 @@ more accurate dodging]],
                             local bin=create("Frame",{Position=UDim2.fromOffset(9,11),Size=UDim2.fromOffset(11,12),BackgroundColor3=Color3.fromRGB(235,241,255),BorderSizePixel=0},remove); rounded(bin,2)
                             create("Frame",{Position=UDim2.fromOffset(7,7),Size=UDim2.fromOffset(15,2),BackgroundColor3=Color3.fromRGB(235,241,255),BorderSizePixel=0},remove)
                             create("Frame",{Position=UDim2.fromOffset(12,5),Size=UDim2.fromOffset(5,2),BackgroundColor3=Color3.fromRGB(235,241,255),BorderSizePixel=0},remove)
-                            load.MouseButton1Click:Connect(function() reloadWith(HttpService:JSONDecode(readfile("atlas/"..name..".json"))) end)
-                            overwrite.MouseButton1Click:Connect(function() writefile("atlas/"..name..".json",state.encodeSettings()); TweenService:Create(overwrite,TweenInfo.new(0.25),{Rotation=overwrite.Rotation+180}):Play() end)
-                            remove.MouseButton1Click:Connect(function() delfile("atlas/"..name..".json"); render() end)
+load.MouseButton1Click:Connect(function() reloadWith(HttpService:JSONDecode(readfile("atlas/"..name..".json")),name) end)
+overwrite.MouseButton1Click:Connect(function()
+	writefile("atlas/"..name..".json",state.encodeSettings())
+	TweenService:Create(overwrite,TweenInfo.new(0.25),{Rotation=overwrite.Rotation+180}):Play()
+	ui.Notify("Config","Saved · "..name)
+end)
+remove.MouseButton1Click:Connect(function()
+	if state.activeProfile==name then
+		state.activeProfile=nil
+		writefile("atlas-"..localPlayer.Name..".json","bss-current.json")
+	end
+	delfile("atlas/"..name..".json")
+	render()
+end)
                         end
                         Settings.Refresh()
                     end
@@ -67774,7 +67893,9 @@ more accurate dodging]],
                         local name=input.Text:match("^%s*(.-)%s*$")
                         if name=="" or #name>50 or name:find('[%c/\\:*?"<>|]') or name=="default" or name=="bss-current" or isfile("atlas/"..name..".json") then input:CaptureFocus(); return end
                         writefile("atlas/"..name..".json",state.encodeSettings())
-                        input.Text=""; render()
+state.activeProfile=name
+writefile("atlas-"..localPlayer.Name..".json",name..".json")
+input.Text=""; render()
                     end)
                     importButton.MouseButton1Click:Connect(function()
                         local ok,payload=pcall(HttpService.JSONDecode,HttpService,importInput.Text)
@@ -68688,6 +68809,7 @@ Are you sure you want to enable it?]])
 
 									if cfg.autofarm.farmcombococonuts then
 										local comboamount = cfg.autofarm.comboamount
+										if comboamount >= 100 then comboamount = 0 end
 										local comboamount2 = tracked.comboamount
 										local ok = comboamount == 0 or not comboamount2
 
@@ -68851,6 +68973,17 @@ do
 	table.sort(order)
 	local ok, selected=pcall(HttpService.JSONDecode,HttpService,cfg.hotbar.slots)
 	if not ok or type(selected)~="table" then selected={} end
+	local renamed={
+		["Use Materials: Legendary"]="Legendary Materials", ["Use Materials: Mythic"]="Mythic Materials",
+		["Change Field During Combo (Alt)"]="Change Field (Alt)", ["Auto Line Up X-Flame"]="Auto Line Up X-Flame (>= 18)"
+	}
+	for n=1,10 do
+		local name=selected[n]
+		if type(name)=="string" and not lookup[name] then
+			local path,title=name:match("^(.* / )([^/]+)$")
+			if path and renamed[title] and lookup[path..renamed[title]] then selected[n]=path..renamed[title] end
+		end
+	end
 	local bar=Instance.new("Frame")
 	bar.Name="CustomHotbar"
 	bar.AnchorPoint=Vector2.new(0.5,1)
@@ -69022,6 +69155,7 @@ do
 		while task.wait(0.5) do refresh() end
 	end)
 end
+			state.configReady=true
 			return
 		end
 	end
