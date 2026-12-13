@@ -64440,6 +64440,109 @@ do
     layout.SortOrder = Enum.SortOrder.LayoutOrder
     layout.Parent = grid
     local records, definitions, ready = {}, {}, false
+    local sources, waiting = {}, {}
+    local function imageUrl(value, depth)
+        if (depth or 0)>3 then return end
+        if typeof(value)=="Instance" then
+            if value:IsA("Decal") then value=value.Texture
+            elseif value:IsA("ImageLabel") or value:IsA("ImageButton") then value=value.Image
+            elseif value:IsA("StringValue") or value:IsA("IntValue") then value=value.Value
+            else return end
+        elseif type(value)=="table" then
+            return imageUrl(value.Image or value.Id or value.AssetId or value.Texture or value[1], (depth or 0)+1)
+        end
+        if type(value)~="string" and type(value)~="number" then return end
+        local s=tostring(value)
+        local id=s:match("^%d+$") or s:match("^rbxassetid://(%d+)") or s:match("[?&]id=(%d+)")
+        if id and tonumber(id)>0 then return "rbxassetid://"..id end
+        if s:match("^rbxasset://") or s:match("^rbxthumb://") then return s end
+    end
+    local function addImage(name,value)
+        local url=imageUrl(value)
+        if not name or not url then return end
+        local key=normalize(name)
+        local pool=sources[key] or {}
+        sources[key]=pool
+        if not table.find(pool,url) then
+            table.insert(pool,url)
+            if waiting[key] then waiting[key]() end
+        end
+    end
+    for name,url in pairs(ui.planterImages or {}) do
+        if name~="None" then addImage(name,url) end
+    end
+    addImage("PlanterOfPlenty",ui.planterImages and ui.planterImages["The Planter Of Plenty"])
+    addImage("Micro Converter","2863122826")
+    addImage("Snowflake","6087969886")
+    local function indexDefinition(key,def)
+        if type(def)~="table" then return end
+        for _,field in ipairs({"Icon","Image","IconId","IconID","ImageId","ImageID","Texture","TextureId","Decal","AssetId","TokenIcon","Thumbnail"}) do
+            local value=def[field]
+            if value then
+                addImage(key,value)
+                addImage(def.DisplayName,value)
+                addImage(def.Name,value)
+            end
+        end
+    end
+    local function showIcon(icon,key,name,fallback)
+        local a,b=normalize(key),normalize(name)
+        local tried={}
+        local pending
+        local function nextImage()
+            if pending or not icon.Parent or (next(tried) and icon.IsLoaded) then return end
+            for _,pool in ipairs({sources[a] or {},sources[b] or {}}) do
+                for _,url in ipairs(pool) do
+                    if not tried[url] then
+                        tried[url]=true
+                        icon.Image=url
+                        pending=true
+                        task.delay(5,function()
+                            pending=false
+                            if icon.Parent and not icon.IsLoaded then nextImage() end
+                        end)
+                        return
+                    end
+                end
+            end
+        end
+        icon.Image=""
+        addImage(name,fallback)
+        waiting[a],waiting[b]=nextImage,nextImage
+        nextImage()
+        local badge=Instance.new("TextLabel",icon)
+        badge.Size=UDim2.fromScale(1,1)
+        badge.BackgroundColor3=Color3.fromRGB(36,53,75)
+        badge.TextColor3=Color3.fromRGB(172,217,245)
+        badge.TextSize=13
+        badge.Font=Enum.Font.GothamBold
+        badge.ZIndex=icon.ZIndex+1
+        local short=name:gsub("[^A-Z]","")
+        badge.Text=(#short>=2 and short or a:upper()):sub(1,3)
+        Instance.new("UICorner",badge).CornerRadius=UDim.new(0,8)
+        local function sync() badge.Visible=not icon.IsLoaded end
+        icon:GetPropertyChangedSignal("IsLoaded"):Connect(sync)
+        sync()
+    end
+    local function inventoryImage(obj)
+        if not (obj:IsA("ImageLabel") or obj:IsA("ImageButton")) then return end
+        local node=obj.Parent
+        for i=1,4 do
+            if not node or node.Name=="EggRows" then break end
+            if obj.Name:lower():find("icon",1,true) or obj.Name=="ImageLabel" or obj.Name=="Image" then
+                local id=node:GetAttribute("EggType") or node:GetAttribute("ItemType") or node.Name
+                if definitions[id] or records[id] or catalog[normalize(id)] then addImage(id,obj.Image); return end
+                for _,child in ipairs(node:GetChildren()) do
+                    if child:IsA("TextLabel") then
+                        local label=child.Text:gsub("<.->",""):gsub("%s+[xX]?[0-9,]+$","")
+                        local item=label:gsub("%s","")
+                        if definitions[item] or records[item] or catalog[normalize(item)] then addImage(item,obj.Image); return end
+                    end
+                end
+            end
+            node=node.Parent
+        end
+    end
     local function card(key)
         local def = definitions[key] or {}
         local fallback = catalog[normalize(def.DisplayName or key)] or catalog[normalize(key)] or {}
@@ -64457,29 +64560,30 @@ do
         icon.Position = UDim2.fromOffset(5, 10)
         icon.ScaleType = Enum.ScaleType.Fit
         icon.ZIndex = summary.ZIndex + 1
-        local image = def.Icon or def.Image or def.IconId or def.ImageId or def.Texture or fallback.Icon
-        if typeof(image) == "Instance" then image = image:IsA("Decal") and image.Texture or (image:IsA("ImageLabel") and image.Image or "") end
-        local url = tostring(image or "")
-        if not url:match("%d+") then url = fallback.Icon or "" end
-        icon.Image = url:match("^%d+$") and "rbxassetid://" .. url or url
-        if normalize(name) == "silveregg" then
-            local egg = Instance.new("Frame", icon)
-            egg.Size = UDim2.fromOffset(25, 32)
-            egg.Position = UDim2.fromOffset(6, 3)
-            egg.BackgroundColor3 = Color3.new(1,1,1)
-            egg.ZIndex = icon.ZIndex + 1
-            Instance.new("UICorner", egg).CornerRadius = UDim.new(0.5, 0)
-            local shine = Instance.new("UIGradient", egg)
-            shine.Rotation = 32
-            shine.Color = ColorSequence.new({
-                ColorSequenceKeypoint.new(0, Color3.fromRGB(125,143,170)),
-                ColorSequenceKeypoint.new(0.32, Color3.fromRGB(253,255,255)),
-                ColorSequenceKeypoint.new(0.64, Color3.fromRGB(175,193,213)),
-                ColorSequenceKeypoint.new(1, Color3.fromRGB(81,96,122))
-            })
-            egg.Visible = not icon.IsLoaded
-            icon:GetPropertyChangedSignal("IsLoaded"):Connect(function() egg.Visible = not icon.IsLoaded end)
-        end
+        indexDefinition(key,def)
+        showIcon(icon,key,name,fallback.Icon)
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
+
         local title = summary:Clone()
         title.Visible = true
         title.ZIndex = summary.ZIndex + 1
@@ -64574,8 +64678,36 @@ do
         local ok, defs = pcall(function() return secureCall(gameApi.EggTypes) end)
         if ok and type(defs) == "table" then
             for key, def in pairs(defs) do
-                if type(def) == "table" then definitions[key] = def end
+                if type(def)=="table" then
+                    definitions[key]=def
+                    indexDefinition(key,def)
+                end
             end
+        end
+        pcall(function()
+            local module=secureCall(require,ReplicatedStorage.EggTypes)
+            if type(module.GetType)=="function" then
+                for k,v in pairs(defs or {}) do
+                    local key=type(k)=="string" and k or v
+                    if type(key)=="string" and not sources[normalize(key)] then
+                        local found,data=pcall(secureCall,module.GetType,key)
+                        if found and type(data)=="table" then
+                            definitions[key]=data
+                            indexDefinition(key,data)
+                        end
+                    end
+                end
+            end
+        end)
+        local content=localPlayer.PlayerGui.ScreenGui:FindFirstChild("Menus")
+        for _,part in ipairs({"Children","Eggs","Content"}) do
+            content=content and content:FindFirstChild(part)
+        end
+        if content then
+            connections:Add("lootedIcons",content.DescendantAdded:Connect(function(obj)
+                if obj:IsA("ImageLabel") or obj:IsA("ImageButton") then task.defer(inventoryImage,obj) end
+            end))
+            for _,obj in ipairs(content:GetDescendants()) do inventoryImage(obj) end
         end
         repeat
             local success = pcall(updateLoot)
