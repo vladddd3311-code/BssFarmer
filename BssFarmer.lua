@@ -174,6 +174,7 @@ local cfg = {
 		polarbear = false,
 	},
 	antilag = {
+		resourceSaver = false,
 		honeytokens = false,
 		tokens = false,
 		particles = false,
@@ -1400,7 +1401,13 @@ threads.Cancel = function(manager, threadId)
 		manager.list[threadId] = nil
 	end
 end
-
+function threads:pruneFinished()
+	for key, worker in pairs(self.list) do
+		if type(key) == "number" and type(worker) == "thread" and coroutine.status(worker) == "dead" then
+			self.list[key] = nil
+		end
+	end
+end
 threads.CancelAll = function(manager)
 	for k, thread in pairs(manager.list) do
 		pcall(function()
@@ -2101,8 +2108,14 @@ do
 
 		local now = os.clock()
 		local pendingLogs = {}
-		local consoleLines = {}
+			local logLimit = 300
 		local consoleLabels = {}
+			function logger.setResourceSaver(enabled)
+				logLimit = enabled and 80 or 300
+				while #consoleLabels > logLimit do
+					table.remove(consoleLabels, 1):Destroy()
+				end
+			end
 		local currentCategory = "All"
 		local categories = {
 			{ "All", {} },
@@ -2240,7 +2253,7 @@ do
 				TextLabel3.Parent = ScrollingFrame
 				table.insert(consoleLabels, TextLabel3)
 
-				if #consoleLabels > 300 then
+				if #consoleLabels > logLimit then
 					local oldestLabel = table.remove(consoleLabels, 1)
 
 					oldestLabel:Destroy()
@@ -64007,14 +64020,20 @@ if name == "Diamond Mask Shop" or name == "Demon Mask Shop" then
 	local elapsed = 0
 	local planterElapsed = 0
 	connections:Add("minimapPlayer", RunService.Heartbeat:Connect(function(dt)
+		local saving = cfg.antilag.resourceSaver
+		if saving and not map:IsDescendantOf(ScreenGui) then return end
 		planterElapsed += dt
+		elapsed += dt
+		if elapsed < (saving and 0.5 or 0.2) then return end
+		elapsed = 0
+		if saving and (not ScreenGui.Enabled or not ImageLabel.Visible or mapFolder.Root.Size.Y.Offset <= 23) then return end
 		if planterElapsed >= 5 then
 			planterElapsed = 0
 			task.spawn(refreshMapPlanters)
 		end
-		elapsed += dt
-		if elapsed < 0.2 then return end
-		elapsed = 0
+
+
+
 		local character = localPlayer.Character
 		local root = character and character:FindFirstChild("HumanoidRootPart")
 		playerMarker.Visible = root ~= nil
@@ -66837,18 +66856,18 @@ more accurate dodging]],
 						connections:Cancel("antiglide")
                         state.antiGlideTarget, state.antiGlideTargetUntil = nil, nil
 					elseif not connections:Get("antiglide") then
-						local lastAntiGlideDiagnostic = 0
-						local function antiGlideDiagnostic(reason, details)
-							if not state.antiGlideDebug or os.clock() - lastAntiGlideDiagnostic < 3 then return end
-							lastAntiGlideDiagnostic = os.clock()
-							logger.log("[Anti Glide]", reason, details or "")
-						end
+
+
+
+
+
+
 						connections:Add("antiglide", RunService.Heartbeat:Connect(function(dt)
 							local character = localPlayer.Character
 							local humanoid = character and character:FindFirstChildOfClass("Humanoid")
 							local root = character and character:FindFirstChild("HumanoidRootPart")
 							if not humanoid or not root or humanoid.Health <= 0 or humanoid.Sit then
-								antiGlideDiagnostic("no active character or seated")
+
 								return
 							end
 							local velocity = root.AssemblyLinearVelocity
@@ -66873,14 +66892,14 @@ more accurate dodging]],
 							local canCorrect = humanoidState == Enum.HumanoidStateType.Running or humanoidState == Enum.HumanoidStateType.RunningNoPhysics
 								or humanoidState == Enum.HumanoidStateType.Jumping or humanoidState == Enum.HumanoidStateType.Freefall
 							if state.fasttween or state.tweennoclip or root:FindFirstChildOfClass("AlignPosition") or not canCorrect then
-								antiGlideDiagnostic("skipped", string.format("state=%s tween=%s align=%s farm=%s", tostring(humanoidState), tostring(state.tweennoclip ~= nil), tostring(root:FindFirstChildOfClass("AlignPosition") ~= nil), tostring(cfg.autofarm.enabled)))
+
 								return
 							end
 							local horizontal = Vector3.new(velocity.X, 0, velocity.Z)
 							local desired = Vector3.new(direction.X, 0, direction.Z)
 							if desired.Magnitude <= 0.01 then
 								if autoTarget and onGround then root.AssemblyLinearVelocity = Vector3.new(0, velocity.Y, 0) end
-                                antiGlideDiagnostic("no direction", string.format("state=%s farm=%s target=%s speed=%.1f", tostring(humanoidState), tostring(cfg.autofarm.enabled), tostring(autoTarget ~= nil), horizontal.Magnitude))
+
 								return
 							end
 							local targetDistance = desired.Magnitude
@@ -66894,11 +66913,11 @@ more accurate dodging]],
 								speed = math.min(speed, remaining / (step * 2))
 								local corrected = desired * speed
 								root.AssemblyLinearVelocity = Vector3.new(corrected.X, velocity.Y, corrected.Z)
-								antiGlideDiagnostic("farm correction", string.format("distance=%.1f before=%.1f after=%.1f air=%s", targetDistance, horizontal.Magnitude, corrected.Magnitude, tostring(not onGround)))
+
 								return
 							end
 							if not onGround then
-								antiGlideDiagnostic("air", string.format("farm=%s target=%s speed=%.1f vertical=%.1f", tostring(cfg.autofarm.enabled), tostring(autoTarget ~= nil), horizontal.Magnitude, velocity.Y))
+
 								local targetSpeed = math.max(humanoid.WalkSpeed, horizontal:Dot(desired))
 								local delta = desired * targetSpeed - horizontal
 								local change = math.min(delta.Magnitude, 300 * math.clamp(dt, 0, 0.05))
@@ -66910,7 +66929,7 @@ more accurate dodging]],
 							end
 							local sideways = horizontal - desired * horizontal:Dot(desired)
 							local sidewaysSpeed = sideways.Magnitude
-							antiGlideDiagnostic("ground", string.format("farm=%s target=%s distance=%.1f speed=%.1f sideways=%.1f", tostring(cfg.autofarm.enabled), tostring(autoTarget ~= nil), targetDistance, horizontal.Magnitude, sidewaysSpeed))
+
 							local forward = math.max(0, horizontal:Dot(desired))
                             if sidewaysSpeed > 0.01 or horizontal:Dot(desired) < 0 then
                                 local corrected = desired * forward
@@ -67130,14 +67149,24 @@ more accurate dodging]],
 				local antiLagFolder = debug_.AddFolder("Anti Lag", true)
 				local detectedFolder = debug_.AddFolder("Detected Features")
 
-				Debug.AddSwitch("Anti Glide diagnostics", function(enabled)
-					state.antiGlideDebug = enabled
+				antiLagFolder.AddSwitch("CPU / RAM Saver", function(enabled)
+					logger.setResourceSaver(enabled)
+					threads:Cancel("resourceSaver")
 					if enabled then
-						logger.toggle(true)
-						logger.log("[Anti Glide] Diagnostics enabled; switch on Anti Glide and start autofarm.")
-						if not cfg.vars.antiglide then ui.Notify("Anti Glide", "Enable Anti Glide in Movement to collect diagnostics.") end
+						threads:Add("resourceSaver", function()
+							repeat
+								threads:pruneFinished()
+							until not task.wait(10)
+						end)
 					end
-				end)
+				end, "antilag", "resourceSaver", { Tooltip = "Pause hidden map updates, keep 80 log lines and release completed tasks." })
+
+
+
+
+
+
+
 
 				Debug.AddSwitch("Anonymous Mode", function(enabled)
 					if not state.hive then
