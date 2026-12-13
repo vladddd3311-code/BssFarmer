@@ -7720,13 +7720,7 @@ do
 					end
 
 					pcall(tokenSys.add, data)
-					local antilag = cfg.antilag
 
-					if not antilag.tokens or (antilag.honeytokens and data.Icon ~= "rbxassetid://1472135114") then
-						return original(action, data, ...)
-					end
-
-					return
 				elseif action == "Collect" then
 					if type(data) == "table" and data.ID then
 						tokenSys.remove(data.ID)
@@ -67280,27 +67274,59 @@ Are you sure you want to enable it?]])
 
 				Debug.Toggle(true)
 
-				antiLagFolder.AddSwitch("Hide Tokens", function(n)
-					if n then
-						if not tokenSys.install() and tokenPriority then
-							ui.Notify("Hide Tokens", "Failed to hook function:\n" .. tostring(tokenSys.hookError or "unknown error"))
-							return
-						end
-
-						local collectibles = workspace:FindFirstChild("Collectibles")
-
-						if collectibles then
-							for _, token in ipairs(collectibles:GetChildren()) do
-								local decal = token:FindFirstChild("FrontDecal")
-								if not cfg.antilag.honeytokens or (decal and decal.Texture == "rbxassetid://1472135114") then
-									token:Destroy()
-								end
-							end
+				do
+					local hidden = {}
+					local function restore(token)
+						local saved = hidden[token]
+						if not saved then return end
+						hidden[token] = nil
+						for obj, value in pairs(saved) do
+							if obj.Parent then obj.LocalTransparencyModifier = value end
 						end
 					end
-				end, "antilag", "tokens", { Hook = true })
-
-				antiLagFolder.AddSwitch("Only Hide Honey Tokens", nil, "antilag", "honeytokens", { Tooltip = "Requires Hide Tokens" })
+					local function update(token)
+						local settings = cfg.antilag
+						local front = token:FindFirstChild("FrontDecal")
+						local honey = front and front:IsA("Decal") and front.Texture:match("%d+") == "1472135114"
+						if not (settings.honeytokens and honey or not settings.honeytokens and settings.tokens) then
+							restore(token)
+							return
+						end
+						local saved = hidden[token] or {}
+						hidden[token] = saved
+						local function hide(obj)
+							if obj:IsA("BasePart") or obj:IsA("Decal") then
+								if saved[obj] == nil then saved[obj] = obj.LocalTransparencyModifier end
+								obj.LocalTransparencyModifier = 1
+							end
+						end
+						hide(token)
+						for _, obj in ipairs(token:GetDescendants()) do hide(obj) end
+					end
+					local function refresh()
+						connections:Cancel("tokenVisualAdded")
+						connections:Cancel("tokenVisualRemoved")
+						local folder = workspace:FindFirstChild("Collectibles")
+						if not folder or not (cfg.antilag.tokens or cfg.antilag.honeytokens) then
+							for token in pairs(hidden) do restore(token) end
+							return
+						end
+						connections:Add("tokenVisualAdded", folder.DescendantAdded:Connect(function(obj)
+							if obj.Parent ~= folder and not obj:IsA("Decal") then return end
+							local token = obj.Parent == folder and obj or obj.Parent
+							task.defer(function()
+								if cfg and token and token.Parent == folder then update(token) end
+							end)
+						end))
+						connections:Add("tokenVisualRemoved", folder.ChildRemoved:Connect(restore))
+						for _, token in ipairs(folder:GetChildren()) do update(token) end
+					end
+					ScreenGui.Destroying:Connect(function()
+						for token in pairs(hidden) do restore(token) end
+					end)
+					antiLagFolder.AddSwitch("Hide Tokens", refresh, "antilag", "tokens")
+					antiLagFolder.AddSwitch("Only Hide Honey Tokens", refresh, "antilag", "honeytokens", { Tooltip = "Hide honey only, even when Hide Tokens is off. Overrides Hide Tokens." })
+				end
 
 				antiLagFolder.AddSwitch("Hide Particles", function(n)
 					if n then
