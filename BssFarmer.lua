@@ -1129,7 +1129,8 @@ gameApi.Setup = function(api)
 	api.RoboBearGuiClose = setupRequire(ReplicatedStorage.Gui.RoboBearGui).ClosePromptBox
 	api.GateManager = setupRequire(ReplicatedStorage.GateManager).UpdateGateColors
 	api.Blender = setupRequire(ReplicatedStorage.BlenderRecipes).Get
-	api.EggTypes = setupRequire(ReplicatedStorage.EggTypes).GetTypes
+	api.EggCatalog = setupRequire(ReplicatedStorage.EggTypes)
+	api.EggTypes = api.EggCatalog.GetTypes
 	api.StatReqs = setupRequire(ReplicatedStorage.StatReqs).Check
 	api.BeeMutations = setupRequire(ReplicatedStorage.BeeStats.BeeMutations)
 	api.Amulets = setupRequire(game.ReplicatedStorage.Amulets).ModsDescription
@@ -1883,7 +1884,7 @@ do
 		end
 	end))
 
-	local title = "ATLAS v1.3"
+	local title = "ATLAS v1.4"
 	local uicolor = _G.uicolor and _G.uicolor or Color3.fromRGB(41, 74, 122)
 	local isDesktop = ScreenGui.AbsoluteSize.X >= 850 and ScreenGui.AbsoluteSize.Y >= 500
 
@@ -5790,7 +5791,7 @@ do
 		local titleLabel = titleBar and titleBar:FindFirstChild("Title")
 		background.AddTextBox("Title Bar Text", function(value)
 			theme.title = tostring(value)
-			if titleLabel then titleLabel.Text = theme.title ~= "" and theme.title or "ATLAS v1.3" end
+			if titleLabel then titleLabel.Text = theme.title ~= "" and theme.title or "ATLAS v1.4" end
 			persist()
 		end, theme.title or "", true)
 		if titleLabel and type(theme.title) == "string" and theme.title ~= "" then
@@ -64703,6 +64704,62 @@ do
             end
         end
     end
+    -- Small local illustrations for items whose game textures are unavailable.
+    local function drawMissing(icon,id)
+        local drives={reddrive=0xF65C56,whitedrive=0xF1F5FF,bluedrive=0x4798FF,glitcheddrive=0xBA70F3}
+        if not (drives[id] or id=="robopass" or id=="antpass" or id=="smoothdice" or id=="whirligig") then return end
+        local picture=Instance.new("Frame")
+        picture.BackgroundTransparency=1
+        picture.Size=UDim2.fromScale(1,1)
+        picture.ZIndex=icon.ZIndex+1
+        picture.Parent=icon
+        local function rect(x,y,w,h,color,r,angle)
+            local part=Instance.new("Frame")
+            part.Size=UDim2.fromOffset(w,h)
+            part.Position=UDim2.fromOffset(x,y)
+            part.BackgroundColor3=Color3.fromHex(string.format("%06x",color))
+            part.BorderSizePixel=0
+            part.Rotation=angle or 0
+            part.ZIndex=picture.ZIndex
+            part.Parent=picture
+            if r then Instance.new("UICorner",part).CornerRadius=UDim.new(0,r) end
+        end
+        local ink=0x18273B
+        if drives[id] then
+            rect(5,3,28,32,ink,4)
+            rect(7,5,24,28,drives[id],3)
+            rect(11,5,16,10,0x7C8FA5,1)
+            rect(20,6,4,7,ink)
+            rect(11,20,16,13,0xF4F8FF,2)
+            for y=23,29,3 do rect(13,y,12,1,0x8191AB) end
+        elseif id=="smoothdice" then
+            rect(6,7,27,27,0x568DB2,7,12)
+            rect(5,4,27,27,0xD8F8FF,7,12)
+            for _,v in ipairs({{10,7},{24,10},{17,15},{8,20},{21,23}}) do rect(v[1],v[2],4,4,0x3273B2,2) end
+        elseif id=="whirligig" then
+            rect(18,16,3,21,0xF6C37D,1)
+            for i=0,3 do local a=i*math.pi/2
+                rect(11+9*math.cos(a),12+9*math.sin(a),16,7, i%2==0 and 0xFD7764 or 0x79D6FE,3,45+i*90)
+            end
+            rect(15,12,8,8,0xFFE69C,4)
+        else
+            rect(1,7,36,24,ink,5)
+            rect(3,9,32,20,id=="robopass" and 0x89DFBE or 0xFFBE57,4)
+            for y=10,26,4 do rect(27,y,1,2,ink) end
+            if id=="robopass" then
+                rect(15,11,2,5,ink)
+                rect(7,14,17,11,ink,3)
+                for x=10,19,9 do rect(x,17,3,4,0xA4FFEE,1) end
+            else
+                for x=7,19,6 do rect(x,16,7,7,ink,4) end
+                for x=11,19,4 do rect(x,13,1,13,ink) end
+            end
+        end
+        local function sync() picture.Visible=icon.Image=="" or not icon.IsLoaded end
+        icon:GetPropertyChangedSignal("IsLoaded"):Connect(sync)
+        icon:GetPropertyChangedSignal("Image"):Connect(sync)
+        sync()
+    end
     local function showIcon(icon,key,name,fallback)
     	local a,b=normalize(key),normalize(name)
     	local tried={}
@@ -64740,7 +64797,7 @@ do
         local node=obj.Parent
         for i=1,4 do
             if not node or node.Name=="EggRows" then break end
-            if obj.Name:lower():find("icon",1,true) or obj.Name=="ImageLabel" or obj.Name=="Image" then
+            if obj.Name=="ObjImage" or obj.Name=="ItemImage" or obj.Name=="EggImage" or obj.Name:lower():find("icon",1,true) or obj.Name=="ImageLabel" or obj.Name=="Image" then
                 local id=node:GetAttribute("EggType") or node:GetAttribute("ItemType") or node.Name
                 if definitions[id] or records[id] or catalog[normalize(id)] then addImage(id,obj.Image); return end
                 for _,child in ipairs(node:GetChildren()) do
@@ -64774,6 +64831,7 @@ do
         addImage(key,fallback.Icon)
         indexDefinition(key,def)
         showIcon(icon,key,name,fallback.Icon)
+        if icon.Image=="" or not icon.IsLoaded then drawMissing(icon,normalize(key)) end
 
 
 
@@ -64886,20 +64944,29 @@ do
         updateLoot()
         if ok then ui.Notify("Looted", "Stats reset.") end
     end
-    threads:Add("SessionLoot", function()
-        local ok, defs = pcall(function() return secureCall(gameApi.EggTypes) end)
+    -- Defer until setup has provided the catalog and secureCall.
+    state.runLoot = function()
+        local ok,defs
+        for attempt=1,5 do
+            ok,defs=pcall(secureCall,gameApi.EggTypes)
+            if ok and type(defs)=="table" and next(defs) then break end
+            task.wait(0.5)
+        end
         if ok and type(defs) == "table" then
             for key, def in pairs(defs) do
                 if type(def)=="table" then
                     definitions[key]=def
-                    indexDefinition(key,def)
+                    pcall(indexDefinition,key,def)
                 end
             end
         end
         pcall(function()
-            local module=secureCall(require,ReplicatedStorage.EggTypes)
+            local module=gameApi.EggCatalog
             if type(module.GetType)=="function" then
-                for k,v in pairs(defs or {}) do
+                local keys=table.clone(type(defs)=="table" and defs or {})
+                for k in pairs(gameApi:Cache("Eggs") or {}) do keys[k]=true end
+                for k in pairs(saved) do keys[k]=true end
+                for k,v in pairs(keys) do
                     local key=type(k)=="string" and k or v
                     if type(key)=="string" and not sources[normalize(key)] then
                         local found,data=pcall(secureCall,module.GetType,key)
@@ -64930,7 +64997,7 @@ do
             local success = pcall(updateLoot)
             if not success then summary.Visible = true; summary.Size = UDim2.new(1,0,0,17); summary.Text = "Inventory unavailable - retrying..." end
         until not task.wait(1) or not tracked
-    end)
+    end
 end
 
 do
@@ -65119,6 +65186,7 @@ if not setupOk then
     return
 end
 
+if state.runLoot then threads:Add("SessionLoot",state.runLoot) end
 tokenSys.install()
 
 do
