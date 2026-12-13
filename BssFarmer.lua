@@ -7888,19 +7888,28 @@ do
 		end
 	end
 
-	function tokenSys.nearestFestive(point)
+	function tokenSys.isFestiveIcon(texture)
+		local id = tostring(texture):match("%d+")
+		return id == "2652364563" or id == "2652424740"
+	end
+
+	function tokenSys.nearestFestive(point, fieldOnly)
 		local best, distance = nil, 25
 		local now = os.clock()
-		-- A visible token may predate the event listener or bypass the field index.
+		if now < (tokenSys.nextFestiveScan or 0) then return end
+		tokenSys.nextFestiveScan = now + 0.2
+		local function allowed(pos)
+			return not fieldOnly or (currentField and getFieldAt(pos) == currentField)
+		end
 		local collectibles = workspace:FindFirstChild("Collectibles")
-		if collectibles and now >= (tokenSys.nextFestiveScan or 0) then
-			tokenSys.nextFestiveScan = now + 0.25
+		if collectibles then
+
 			for _, part in ipairs(collectibles:GetChildren()) do
 				if part:IsA("BasePart") and part.Transparency < 1 then
 					local d = (point - part.Position).Magnitude
 					if d <= distance then
 						local decal = part:FindFirstChild("FrontDecal")
-						if decal and decal:IsA("Decal") and decal.Texture:match("%d+") == "2652424740" then
+						if decal and decal:IsA("Decal") and tokenSys.isFestiveIcon(decal.Texture) and allowed(part.Position) then
 							best = {ID = part, LivePart = part, Position = part.Position, Icon = decal.Texture, End = now + 4}
 							distance = d
 						end
@@ -7911,7 +7920,7 @@ do
         for _, bucket in pairs(tokenSys.field) do
             for _, kind in ipairs({"token", "priotoken", "priotokenloot", "bufftoken", "treattoken"}) do
                 for _, entry in pairs(bucket[kind] or {}) do
-                    if entry.End > os.clock() and tostring(entry.Icon):match("%d+") == "2652424740" then
+					if entry.End > now and tokenSys.isFestiveIcon(entry.Icon) and allowed(entry.Position) then
                         local d = (point - entry.Position).Magnitude
                         if d <= distance then best, distance = entry, d end
                     end
@@ -50985,7 +50994,12 @@ end
 			return tokenSys.collect(token, opts)
 		end
 
-		collectTarget = function(options)
+	collectTarget = function(options)
+		if cfg.convert.festivegift and not state.fasttween and not options.loot and not options.rbc
+			and not options.avoid and not options.nowait and currentField then
+			local gift = tokenSys.nearestFestive(getRootPart().Position, true)
+			if gift then return tokenSys.collect(gift, {festive = true}) end
+		end
 		if not options.loot and not options.rbc and not options.nowait then
 			local petal = tokenSys.pickPetal(options)
 			if petal then return tokenSys.collectPetal(petal) end
