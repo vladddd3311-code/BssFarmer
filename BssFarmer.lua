@@ -2543,17 +2543,47 @@ do
 	ImageLabel4.Size = UDim2.new(0, 12, 0, 12)
 	ImageLabel4.Parent = Frame10
 
+	local results = ScrollingFrame
+	TextBox.ClearTextOnFocus = false
 	TextBox:GetPropertyChangedSignal("Text"):Connect(function()
-		local query=TextBox.Text:lower():match("^%s*(.-)%s*$")
-		local found={}
-		for _, entry in pairs(fieldClones) do
-			if tostring(entry[1]):lower():find(query,1,true) then found[entry[2]]=true end
+		local query = TextBox.Text:lower():match("^%s*(.-)%s*$")
+		for _, item in ipairs(results:GetChildren()) do
+			if item.Name == "SearchResult" then item:Destroy()
+			elseif item:IsA("TextButton") then item.Visible = query == "" end
 		end
-		for _, child in ipairs(ScrollingFrame:GetChildren()) do
-			if child:IsA("TextButton") then
-				child.Visible=query=="" or found[child] or child.Text:lower():find(query,1,true)~=nil
+		results.CanvasPosition = Vector2.zero
+		if query == "" then return end
+		local count = 0
+		local function addResult(title, path, open)
+			count += 1
+			local button = Instance.new("TextButton")
+			button.Name = "SearchResult"
+			button.LayoutOrder = count
+			button.Size = UDim2.new(1, 0, 0, 38)
+			button.AutomaticSize = Enum.AutomaticSize.Y
+			button.BackgroundColor3 = Color3.fromRGB(31,47,74)
+			button.BorderSizePixel = 0
+			button.TextColor3 = TextBox.TextColor3
+			button.Font = TextBox.Font
+			button.TextSize = 11
+			button.TextWrapped = true
+			button.Text = title .. "\n" .. path
+			Instance.new("UICorner", button).CornerRadius = UDim.new(0,5)
+			if open then
+				button.Activated:Connect(function()
+					TextBox.Text = ""
+					open()
+				end)
+			end
+			button.Parent = results
+		end
+		for _, entry in ipairs(fieldClones) do
+			local title = tostring(entry.title and entry.title.Text or entry.name)
+			if title:lower():find(query,1,true) and (entry.row.Parent == results or entry.row.Visible) and entry.row.Parent and (not entry.folder or entry.folder.Visible) then
+				addResult(title, entry.path, entry.open)
 			end
 		end
+		if count == 0 then addResult("No results", "", nil) end
 	end)
 
 	-- Shared visual components. Function callbacks and configuration stay in Atlas.
@@ -2667,7 +2697,7 @@ do
 			end
 		end)
 
-		clone.MouseButton1Click:Connect(function()
+		local function selectTab()
 			if activeTabFrame and activeTabButton ~= clone then
 				activeTabFrame.Parent = nil
 
@@ -2686,7 +2716,9 @@ do
 					ScrollingFrame3.Parent = ImageLabel
 				end
 			end
-		end)
+		end
+		clone.MouseButton1Click:Connect(selectTab)
+		table.insert(fieldClones, {name=tabName, row=clone, path="Tab", open=selectTab})
 
 		if v71 then
 			TweenService:Create(clone, TweenInfo.new(0.15, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { BackgroundTransparency = 0.85 }):Play()
@@ -2813,6 +2845,28 @@ do
 			expand.Parent=clone4
 			local rounded=Instance.new("UICorner",expand); rounded.CornerRadius=UDim.new(0,6)
 			expand.MouseButton1Click:Connect(function() folderApi.Toggle(not v76) end)
+			local function indexControl(name, row, title)
+				table.insert(fieldClones, {
+					name=name, row=row, title=title, folder=clone4,
+					path=row == clone4 and tabName or tabName .. " / " .. folderName,
+					open=function()
+						selectTab()
+						folderApi.Toggle(true)
+						task.delay(0.15, function()
+							if activeTabFrame ~= ScrollingFrame2 or not row.Parent then return end
+							local frame = ScrollingFrame2
+							local y = frame.CanvasPosition.Y + row.AbsolutePosition.Y - frame.AbsolutePosition.Y
+							frame.CanvasPosition = Vector2.new(0, math.max(0, y - 32))
+							local stroke = Instance.new("UIStroke")
+							stroke.ApplyStrokeMode = Enum.ApplyStrokeMode.Border
+							stroke.Color = Color3.fromRGB(105,199,255)
+							stroke.Thickness = 2
+							stroke.Parent = row
+							task.delay(1.5, function() stroke:Destroy() end)
+						end)
+					end,
+				})
+			end
 
 
 			folderApi.AddHorizontalAlignment = function(n)
@@ -2830,12 +2884,11 @@ do
 				L.Text = n
 				L.Size = UDim2.new(1, 0, 0, 17)
 				L.Parent = box
-				table.insert(fieldClones, { n, clone })
+				indexControl(n, L, L)
 				return L
 			end
 
 			folderApi.AddButton = function(text, callback, width)
-				table.insert(fieldClones, { text, clone })
 				local clone5 = uiParts.button:Clone()
 
 				if width then
@@ -2844,6 +2897,7 @@ do
 
 				clone5.Text = text
 				clone5.Parent = box
+				indexControl(text, clone5, clone5)
 
 				clone5.MouseButton1Click:Connect(function()
 					threadCount += 1
@@ -2995,7 +3049,7 @@ do
 					clone5.Visible = visible2
 				end
 
-				table.insert(fieldClones, { text, clone })
+				indexControl(text, clone5, title2)
 
 				if restricted then
                     table.insert(state.modeSwitches, {api = switchApi, config = configTable, key = configKey, get = function() return isOn end, title = text})
@@ -3047,7 +3101,7 @@ do
 					end
 				end
 
-				table.insert(fieldClones, { placeholderText, clone })
+				indexControl(placeholderText, clone5)
 				return textBoxApi
 			end
 
@@ -3491,16 +3545,16 @@ do
 				end)
 
 				dropdowns[dropdownApi] = true
-				table.insert(fieldClones, { dropdownTitle, clone })
+				indexControl(dropdownTitle, clone5)
 
 				return dropdownApi
 			end
 
 			folderApi.AddSlider = function(sliderTitle, callback, minValue, maxValue, configSource, configKey, options)
-				table.insert(fieldClones, { sliderTitle, clone })
 				local sliderApi = {}
 				local clone5 = uiParts.slider:Clone()
 				clone5.Parent = box
+				indexControl(sliderTitle, clone5)
 				local button = clone5.Button
 				local indicator = clone5.Indicator
 				local value = clone5.Value
@@ -3575,11 +3629,11 @@ do
 			end
 
 			folderApi.AddModal = function(n, y, o, Z, p)
-				table.insert(fieldClones, { n, clone })
 				local P = uiParts.button:Clone()
 				P.Size = UDim2.new(0, o, 0, 20)
 				P.Text = n
 				P.Parent = box
+				indexControl(n, P, P)
 
 				P.MouseButton1Click:Connect(function()
 					ui.Modal(Z, y, p)
@@ -3587,11 +3641,11 @@ do
 			end
 
 			folderApi.AddAmuletModal = function(n, y, o)
-				table.insert(fieldClones, { n, clone })
 				local H = uiParts.button:Clone()
 				H.Size = UDim2.new(0, 130, 0, 20)
 				H.Text = "Configure Amulet"
 				H.Parent = box
+				indexControl("Configure Amulet", H)
 
 				H.MouseButton1Click:Connect(function()
 					ui.AmuletModal(n, y, o)
@@ -3785,7 +3839,7 @@ do
 					end
 				end)
 
-				table.insert(fieldClones, { text, clone })
+				indexControl(text, TextButton3, TextButton3)
 			end
 
 			folderApi.Toggle = function(visible2, v80)
@@ -3857,7 +3911,7 @@ do
 				folderApi.Toggle(not v76)
 			end)
 
-			table.insert(fieldClones, { folderName, clone })
+			indexControl(folderName, clone4)
 			return folderApi
 		end
 
