@@ -1884,7 +1884,7 @@ do
 		end
 	end))
 
-	local title = "ATLAS v1.4"
+	local title = "ATLAS v1.3"
 	local uicolor = _G.uicolor and _G.uicolor or Color3.fromRGB(41, 74, 122)
 	local isDesktop = ScreenGui.AbsoluteSize.X >= 850 and ScreenGui.AbsoluteSize.Y >= 500
 
@@ -5791,7 +5791,7 @@ do
 		local titleLabel = titleBar and titleBar:FindFirstChild("Title")
 		background.AddTextBox("Title Bar Text", function(value)
 			theme.title = tostring(value)
-			if titleLabel then titleLabel.Text = theme.title ~= "" and theme.title or "ATLAS v1.4" end
+			if titleLabel then titleLabel.Text = theme.title ~= "" and theme.title or "ATLAS v1.3" end
 			persist()
 		end, theme.title or "", true)
 		if titleLabel and type(theme.title) == "string" and theme.title ~= "" then
@@ -64704,62 +64704,6 @@ do
             end
         end
     end
-    -- Small local illustrations for items whose game textures are unavailable.
-    local function drawMissing(icon,id)
-        local drives={reddrive=0xF65C56,whitedrive=0xF1F5FF,bluedrive=0x4798FF,glitcheddrive=0xBA70F3}
-        if not (drives[id] or id=="robopass" or id=="antpass" or id=="smoothdice" or id=="whirligig") then return end
-        local picture=Instance.new("Frame")
-        picture.BackgroundTransparency=1
-        picture.Size=UDim2.fromScale(1,1)
-        picture.ZIndex=icon.ZIndex+1
-        picture.Parent=icon
-        local function rect(x,y,w,h,color,r,angle)
-            local part=Instance.new("Frame")
-            part.Size=UDim2.fromOffset(w,h)
-            part.Position=UDim2.fromOffset(x,y)
-            part.BackgroundColor3=Color3.fromHex(string.format("%06x",color))
-            part.BorderSizePixel=0
-            part.Rotation=angle or 0
-            part.ZIndex=picture.ZIndex
-            part.Parent=picture
-            if r then Instance.new("UICorner",part).CornerRadius=UDim.new(0,r) end
-        end
-        local ink=0x18273B
-        if drives[id] then
-            rect(5,3,28,32,ink,4)
-            rect(7,5,24,28,drives[id],3)
-            rect(11,5,16,10,0x7C8FA5,1)
-            rect(20,6,4,7,ink)
-            rect(11,20,16,13,0xF4F8FF,2)
-            for y=23,29,3 do rect(13,y,12,1,0x8191AB) end
-        elseif id=="smoothdice" then
-            rect(6,7,27,27,0x568DB2,7,12)
-            rect(5,4,27,27,0xD8F8FF,7,12)
-            for _,v in ipairs({{10,7},{24,10},{17,15},{8,20},{21,23}}) do rect(v[1],v[2],4,4,0x3273B2,2) end
-        elseif id=="whirligig" then
-            rect(18,16,3,21,0xF6C37D,1)
-            for i=0,3 do local a=i*math.pi/2
-                rect(11+9*math.cos(a),12+9*math.sin(a),16,7, i%2==0 and 0xFD7764 or 0x79D6FE,3,45+i*90)
-            end
-            rect(15,12,8,8,0xFFE69C,4)
-        else
-            rect(1,7,36,24,ink,5)
-            rect(3,9,32,20,id=="robopass" and 0x89DFBE or 0xFFBE57,4)
-            for y=10,26,4 do rect(27,y,1,2,ink) end
-            if id=="robopass" then
-                rect(15,11,2,5,ink)
-                rect(7,14,17,11,ink,3)
-                for x=10,19,9 do rect(x,17,3,4,0xA4FFEE,1) end
-            else
-                for x=7,19,6 do rect(x,16,7,7,ink,4) end
-                for x=11,19,4 do rect(x,13,1,13,ink) end
-            end
-        end
-        local function sync() picture.Visible=icon.Image=="" or not icon.IsLoaded end
-        icon:GetPropertyChangedSignal("IsLoaded"):Connect(sync)
-        icon:GetPropertyChangedSignal("Image"):Connect(sync)
-        sync()
-    end
     local function showIcon(icon,key,name,fallback)
     	local a,b=normalize(key),normalize(name)
     	local tried={}
@@ -64781,8 +64725,6 @@ do
     		task.delay(6,function()
     			pending=false
     			if not icon.Parent or icon.IsLoaded then return end
-    			local id=url:match("^rbxassetid://(%d+)")
-    			if id then addImage(key,"rbxthumb://type=Asset&id="..id.."&w=150&h=150") end
     			tryNext()
     		end)
     	end
@@ -64828,10 +64770,8 @@ do
         icon.Position = UDim2.fromOffset(5, 10)
         icon.ScaleType = Enum.ScaleType.Fit
         icon.ZIndex = summary.ZIndex + 1
-        addImage(key,fallback.Icon)
         indexDefinition(key,def)
         showIcon(icon,key,name,fallback.Icon)
-        if icon.Image=="" or not icon.IsLoaded then drawMissing(icon,normalize(key)) end
 
 
 
@@ -69081,28 +69021,27 @@ do
 	layout.VerticalAlignment=Enum.VerticalAlignment.Center
 	layout.Padding=UDim.new(0,3)
 	layout.SortOrder=Enum.SortOrder.LayoutOrder
-	local grip=Instance.new("TextButton")
-	grip.Text="⋮⋮"
-	grip.Size=UDim2.fromOffset(26,30)
-	grip.TextColor3=Color3.fromRGB(217,233,255)
-	grip.BackgroundTransparency=1
-	grip.ZIndex=6
-	grip.Parent=bar
-	local pointer,start,origin
-	grip.InputBegan:Connect(function(input)
+	local pointer,start,origin,dragged
+	local function beginDrag(input)
+		if pointer then return end
 		if input.UserInputType==Enum.UserInputType.MouseButton1 or input.UserInputType==Enum.UserInputType.Touch then
 			pointer,start,origin=input,input.Position,bar.Position
+			dragged=nil
 		end
-	end)
+	end
+	bar.InputBegan:Connect(beginDrag)
 	connections:Add("hotbarDrag",UserInputService.InputChanged:Connect(function(input)
 		if not pointer then return end
 		if input~=pointer and not (pointer.UserInputType==Enum.UserInputType.MouseButton1 and input.UserInputType==Enum.UserInputType.MouseMovement) then return end
 		local d,size=input.Position-start,ScreenGui.AbsoluteSize
+		if not dragged and d.Magnitude<6 then return end
+		dragged=pointer
 		if size.X>0 and size.Y>0 then place(origin.X.Scale+d.X/size.X,origin.Y.Scale+d.Y/size.Y) end
 	end))
 	connections:Add("hotbarRelease",UserInputService.InputEnded:Connect(function(input)
 		if pointer~=input then return end
 		pointer=nil
+		if not dragged then return end
 		cfg.hotbar.x,cfg.hotbar.y=bar.Position.X.Scale,bar.Position.Y.Scale
 		saveConfig()
 	end))
@@ -69111,7 +69050,9 @@ do
 		local count=0
 		for i=1,10 do if lookup[selected[i]] then count+=1 end end
 		bar.Visible=cfg.hotbar.enabled and count>0
-		local width=math.min(34+count*132,math.floor(ScreenGui.AbsoluteSize.X*0.92))
+		local width=math.min(8+count*132+(count-1)*3,math.floor(ScreenGui.AbsoluteSize.X*0.92))
+		local remaining=math.max(0,width-8-(count-1)*3)
+		local visibleIndex=0
 		if bar.Size.X.Offset~=width then
 			bar.Size=UDim2.fromOffset(width,38)
 			if not pointer then restorePosition() end
@@ -69121,7 +69062,9 @@ do
 			local entry=lookup[selected[i]]
 			b.Visible=entry~=nil
 			if entry then
-				b.Size=UDim2.new(1/count,-4-math.ceil(29/count),1,-8)
+				visibleIndex+=1
+				local w=math.floor(remaining*visibleIndex/count)-math.floor(remaining*(visibleIndex-1)/count)
+				b.Size=UDim2.fromOffset(w,30)
 				b.Text=ui.tr(entry.title)
 				b.BackgroundColor3=entry.get() and Color3.fromRGB(51,130,104) or Color3.fromRGB(38,51,71)
 			end
@@ -69141,7 +69084,9 @@ do
 		b.Parent=bar
 		Instance.new("UICorner",b).CornerRadius=UDim.new(0,6)
 		buttons[i]=b
-		b.Activated:Connect(function()
+		b.InputBegan:Connect(beginDrag)
+		b.Activated:Connect(function(input)
+			if dragged and (input==dragged or input.UserInputType==Enum.UserInputType.MouseButton1) then return end
 			local entry=lookup[selected[i]]
 			if entry then entry.api.Set(not entry.get()); refresh() end
 		end)
