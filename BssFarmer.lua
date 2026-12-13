@@ -7879,10 +7879,10 @@ do
 	end
 
 	-- True when the rare-token fast tween (Teleport To Rares) should grab this token instead of tracking it
-	function tokenSys.fastMode(iconId, rainbow)
+	function tokenSys.fastMode(iconId, rainbow, data)
 		if state.stop or state.fasttween or state.stopfasttween then return nil end
 		local settings = cfg.detected
-		local name = tokenSys.specialBeeIcons and tokenSys.specialBeeIcons[iconId]
+		local name = settings.fastbeetween and tokenSys.beeAbility and tokenSys.beeAbility(iconId, data)
 		if settings.fastbeetween and name and type(settings.beetokens) == "table" and settings.beetokens[name] then
 			return "fastbeetween"
 		end
@@ -7901,7 +7901,7 @@ do
 		local icon = data.Icon
 		local iconId = string.match(icon, "%d+") or ""
 
-		if tokenSys.fastMode(iconId, data.Rainbow) then
+		if tokenSys.fastMode(iconId, data.Rainbow, data) then
 			tokenFilter.TokenSpawn(data)
 			return
 		end
@@ -43508,7 +43508,7 @@ do
 			end
 		end,
 		TokenSpawn = function(tokenData)
-			local mode = tokenSys.fastMode(tostring(tokenData.Icon):match("%d+"), tokenData.Rainbow)
+			local mode = tokenSys.fastMode(tostring(tokenData.Icon):match("%d+"), tokenData.Rainbow, tokenData)
 			if not mode then
 				if tokenData.Icon ~= "rbxassetid://1629547638" then
 					local tokenEntry = { Name = true, Position = tokenData.Pos, Rainbow = tokenData.Rainbow, Icon = tokenData.Icon }
@@ -65163,10 +65163,74 @@ local combinedIconIds = {}
                     end
                 end
 				tokenSys.specialBeeIcons = {}
-				for _, name in ipairs({"Baby Love", "Melody", "Surprise Party", "Pollen Haze", "Target Practice", "Inferno", "Summon Frog", "Triangulate", "Mark Surge", "Tornado"}) do
-					local id = buffIconIds[name]
-					if id then tokenSys.specialBeeIcons[id] = name end
+				tokenSys.beeChoices = {}
+				local function normalize(name)
+					if type(name) ~= "string" then return "" end
+					return (name:lower():gsub("[%s_%-]",""):gsub("%+","plus"))
 				end
+				local aliases = {}
+				local function ability(name, ...)
+					tokenSys.beeChoices[name] = true
+					aliases[normalize(name)] = name
+					for _,alias in ipairs({...}) do aliases[normalize(alias)] = name end
+				end
+				for _,name in ipairs({"Baby Love","Melody","Surprise Party","Pollen Haze","Target Practice","Inferno","Summon Frog","Triangulate","Mark Surge","Tornado",
+					"Blue Pulse","Red Pulse","Blue Bomb Sync","Red Bomb Sync","Festive Gift","Festive Blessing","Beesmas Cheer","Festive Mark",
+					"Honey Mark","Red Bomb+","Blue Bomb+","Glob","Gumdrop Barrage","Beamstorm","Haste","Puppy Love","Fetch","Reindeer Fetch",
+					"Scratch","Tabby Love","Impale","White Boost","Rain Cloud","Glitch","Map Corruption","Mind Hack","Inspire"}) do ability(name) end
+				ability("Smiley","☺","☺︎","Smile")
+				ability("Bear Morph","Black Bear Morph","Brown Bear Morph","Panda Bear Morph","Polar Bear Morph","Science Bear Morph","Mother Bear Morph")
+				ability("Blue Pulse","Cobalt Pulse")
+				ability("Red Pulse","Crimson Pulse")
+				ability("Rain Cloud","Raincloud","Summon Cloud")
+				ability("Beamstorm","Beam Storm")
+				local icons = tokenSys.specialBeeIcons
+				for _,id in ipairs({"1472425802","1472580249","1472532912","2032949183","1472491940","1489734171","1837410537"}) do icons[id]="Bear Morph" end
+				icons["2652364563"]="Festive Gift"
+				icons["2652424740"]="Festive Blessing"
+				icons["6077288982"]="Festive Mark"
+				icons["5877939956"]="Smiley"
+				icons["2000457501"]="Inspire"
+				local function register(name, icon)
+					local canonical = aliases[normalize(name)]
+					local id = icon and tostring(icon):match("%d+")
+					if canonical and id then icons[id]=canonical end
+				end
+				for name,id in pairs(buffIconIds) do register(name,id) end
+				for _,key in ipairs({"BeeAbilities","AbilityTokens","Collectibles"}) do
+					local module=ReplicatedStorage:FindFirstChild(key)
+					if module and module:IsA("ModuleScript") then
+						pcall(function()
+							local defs=secureCall(require,module)
+							if type(defs)~="table" then return end
+							local types=type(defs.GetTypes)=="function" and secureCall(defs.GetTypes) or defs
+							for keyName,info in pairs(types) do
+								local name=type(keyName)=="string" and keyName or info
+								if type(info)=="string" and type(defs.GetType)=="function" and aliases[normalize(name)] then
+									local ok,result=pcall(secureCall,defs.GetType,name)
+									if ok then info=result end
+								end
+								if type(info)=="table" then
+									local icon=info.TokenIcon or info.Icon or info.Texture or info.Image
+									register(name,icon)
+									register(info.DisplayName or info.Name,icon)
+								end
+							end
+						end)
+					end
+				end
+				function tokenSys.beeAbility(id,data)
+					if data then
+						local named = aliases[normalize(data.Ability)] or aliases[normalize(data.TokenType)]
+							or aliases[normalize(data.Type)] or aliases[normalize(data.Name)]
+						if named then return named end
+					end
+					return icons[id]
+				end
+
+
+
+
 				farmFolder.AddDropdown("Priority Bees", {
 					"Basic", "Bomber", "Brave", "Bumble", "Cool", "Hasty", "Looker", "Rad", "Rascal", "Stubborn",
 					"Bubble", "Bucko", "Commander", "Demo", "Exhausted", "Fire", "Frosty", "Honey", "Rage", "Riley", "Shocked",
@@ -68491,8 +68555,8 @@ Are you sure you want to enable it?]])
 					end
 				end, "detected", "rares", { Multiple = true })
 				do
-					local choices = {}
-					for id, name in pairs(tokenSys.specialBeeIcons) do choices[name] = id end
+					local choices = tokenSys.beeChoices
+
 					local fastBeeSwitch, lastPrompt
 					fastBeeSwitch = detectedFolder.AddSwitch("Fast Tween To Tokens", function(on)
 						if on and fastBeeSwitch and (not lastPrompt or os.clock()-lastPrompt > 4) then
