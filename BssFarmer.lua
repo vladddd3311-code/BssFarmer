@@ -48,6 +48,7 @@ if identifyexecutor then
 end
 
 local cfg = {
+	creative = { functions = "[]" },
 	vars = {
 		walkspeedenabled = false,
 		antiglide = false,
@@ -1204,6 +1205,7 @@ mergeTable = function(target, source)
 end
 
 state.modeSwitches = {}
+state.creativeControls = {}
 state.encodeSettings = function()
     if not state.onlyFarm then return HttpService:JSONEncode(cfg) end
     local original = {}
@@ -2960,6 +2962,7 @@ do
 					clone5.Size = UDim2.new(0, width, 0, 20)
 				end
 
+				if tabName == "Creative" then clone5.Size = UDim2.new(1,-8,0,26) end
 				clone5.Text = text
 				clone5.Parent = box
 				indexControl(text, clone5, clone5)
@@ -3114,6 +3117,9 @@ do
 					clone5.Visible = visible2
 				end
 
+				if configSource == "autofarm" and folderName == "Farm Settings" and text ~= "Track Precise" then
+					state.creativeControls[text] = {api=switchApi, get=function() return isOn end}
+				end
 				indexControl(text, clone5, title2)
 
 				if restricted then
@@ -5320,6 +5326,7 @@ do
 	controls = {
 		home = ui.AddTab("Home", "rbxassetid://10723415903", nil, false),
 		farming = ui.AddTab("Farming", "rbxassetid://10723407389", true, true),
+		creative = ui.AddTab("Creative", "rbxassetid://10723415903", true),
 		combat = ui.AddTab("Combat", "rbxassetid://10734975692", true),
 		quests = ui.AddTab("Quests", "rbxassetid://10709781824", true),
 		planters = ui.AddTab("Planters", "rbxassetid://10747362748", true),
@@ -45582,32 +45589,58 @@ function tokenSys.pickPetal(opts, visited)
 end
 function tokenSys.collectPetal(petal, opts)
 	local visited = {}
-	local deadline = os.clock() + 3
-	while tracked and petal and os.clock() < deadline do
+	local budget = os.clock() + 3
+	while tracked and petal do
 		local target = petal
 		visited[target] = true
-		local nextMove = 0
-		while tracked and tracked.petals[target] and os.clock() < deadline do
+		local nextMove, lastProgress, best = 0, os.clock(), math.huge
+		local previous
+		while tracked and tracked.petals[target] do
 			if not state or state.stop or state.fasttween or getHumanoid().Health <= 0 then return end
+			if not (cfg.autofarm.farmblooms or cfg.autofarm.farmpetals or opts.petals) then return end
 			if target.Name ~= true and not target.Parent then break end
+			local root = getRootPart().Position
 			local pos, now = target.Position, os.clock()
-			if distanceTo(pos, true) <= 1.25 then
+			local delta = Vector3.new(pos.X-root.X,0,pos.Z-root.Z)
+			local distance = delta.Magnitude
+			-- A fast character may cross the pickup circle between heartbeats.
+			local nearest = distance
+			if previous then
+				local step = Vector3.new(root.X-previous.X,0,root.Z-previous.Z)
+				local length = step:Dot(step)
+				if length > 0 and length < 144 then
+					nearest = (delta + step * math.clamp(-delta:Dot(step)/length,0,1)).Magnitude
+				end
+			end
+			if nearest <= 1.5 then
 				if target.Name == true then tracked.petals[target] = nil end
 				break
 			end
+			if distance < best - 0.3 then
+				best, lastProgress = distance, now
+			elseif now-lastProgress > 0.45 then break end
 			if now >= nextMove then
-				farmMoveTo(Vector3.new(pos.X, getRootPart().Position.Y, pos.Z))
-				nextMove = now + 0.05
+				local goal = root + delta
+				local beyond = goal + delta.Unit * math.clamp(getHumanoid().WalkSpeed * 0.09,3,7)
+				if not opts.avoid and currentField and getFieldAt(beyond) == currentField then goal = beyond end
+				farmMoveTo(goal)
+				nextMove = now + 0.08
 			end
+			if now >= budget then return true end
+			previous = root
 			RunService.Heartbeat:Wait()
 		end
 		if not tracked then return end
 		if tracked.petals[target] then
 			touchedMarks[target] = true
-			task.delay(0.3, function() touchedMarks[target] = nil end)
+			task.delay(0.45, function() touchedMarks[target] = nil end)
 		end
-		-- Issue the next movement in the same frame as pickup.
 		petal = tokenSys.pickPetal(opts, visited)
+	end
+	-- Let farmStep issue a fresh field waypoint immediately after the last petal.
+	if not opts.loot and not opts.rbc and not opts.nowait and not opts.ignoreflower then
+		nextMoveTime = nil
+		return false
 	end
 	return true
 end
@@ -51188,6 +51221,7 @@ end
 		end
 
 		farmStep = function(options)
+			if options.blooms or options.petals then options = table.clone(options) end
 		if tokenSys.waitForPrecision() and (next(tracked.precise) or next(tracked.precise2)) then
 			options = table.clone(options)
 			local avoid = options.avoid and table.clone(options.avoid) or {}
@@ -68174,7 +68208,244 @@ Are you sure you want to enable it?]])
 
 				detectedFolder.Toggle(true, true)
 			end
-
+do
+	local library = controls.creative.AddFolder("My functions")
+	local builder = controls.creative.AddFolder("Conditions")
+	local actions = controls.creative.AddFolder("Actions")
+	local items, runtime = {}, {}
+	local function valid(r)
+		if type(r) ~= "table" or type(r.name) ~= "string" or type(r.tests) ~= "table" or type(r.steps) ~= "table" then return false end
+		if #r.tests > 12 or #r.steps > 12 or #r.steps == 0 then return false end
+		for _, list in ipairs({r.tests,r.steps}) do
+			for _, v in ipairs(list) do if type(v) ~= "string" then return false end end
+		end
+		return true
+	end
+	local ok, saved = pcall(HttpService.JSONDecode, HttpService, cfg.creative.functions)
+	if ok and type(saved) == "table" then
+		for _, r in ipairs(saved) do
+			if valid(r) then
+				r.interval = math.clamp(tonumber(r.interval) or 0,0,3600)
+				table.insert(items,r)
+			end
+		end
+	end
+	local tests = {
+		["Farming enabled"]=function() return cfg.autofarm.enabled end,
+		["Petals available"]=function() return next(tracked.petals) ~= nil end,
+		["Blooms available"]=function() return next(tracked.blooms) ~= nil end,
+		["Precision x10"]=function() return buffs.Precision and buffs.Precision.Text.Text == "x10" end,
+		["Festive Blessing"]=function() return buffs.FestiveBlessing end,
+	}
+	for _, star in ipairs({"Pop Star","Scorching Star","Gummy Star"}) do
+		tests[star]=function() return buffs[star.." Aura"] end
+	end
+	local function matches(test)
+		local invert = test:sub(1,4) == "Not "
+		local key = invert and test:sub(5) or test
+		local threshold = tonumber(key:match("^Bag >= (%d+)%%$"))
+		local field = key:match("^Field: (.+)$")
+		local yes
+		if threshold then
+			local stats = localPlayer.CoreStats
+			yes = stats.Pollen.Value * 100 >= threshold * math.max(1,stats.Capacity.Value)
+		elseif field then yes = currentFieldName == field
+		elseif tests[key] then yes = tests[key]()
+		else error("Unknown condition: "..key) end
+		return (not not yes) ~= invert
+	end
+	local function ready(r)
+		for _, test in ipairs(r.tests) do
+			local yes = matches(test)
+			if r.any and yes then return true end
+			if not r.any and not yes then return false end
+		end
+		return #r.tests == 0 or not r.any
+	end
+	local function execute(r, preview)
+		for _, step in ipairs(r.steps) do
+			local mode, name = step:match("^(%a+): (.+)$")
+			if mode == "Notify" then
+				if not preview then ui.Notify(r.name,name) end
+			elseif (mode == "On" or mode == "Off") and state.creativeControls[name] then
+				local entry = state.creativeControls[name]
+				local desired = mode == "On"
+				if not preview and entry.get() ~= desired then entry.api.Set(desired) end
+			else error("Unknown action: "..step) end
+		end
+	end
+	local function tickRule(r, now)
+		local status = runtime[r] or {}
+		runtime[r] = status
+		if not ready(r) then status.active = false; return end
+		if status.active and (r.interval == 0 or now < status.nextTime) then return end
+		status.active, status.nextTime = true, now + r.interval
+		execute(r,false)
+	end
+	local function persist()
+		cfg.creative.functions = HttpService:JSONEncode(items)
+		saveConfig()
+	end
+	local function fresh()
+		return {name="Rule "..(#items+1),tests={},steps={},interval=0,enabled=false,any=false}
+	end
+	local draft, index, dirty = fresh(), 0, false
+	local function label(folder, text)
+		local obj = folder.AddLabel(text)
+		return obj
+	end
+	local function input(folder, hint)
+		local obj = Instance.new("TextBox")
+		obj.Name = "CreativeInput"
+		obj.Size = UDim2.new(1,-8,0,30)
+		obj.ClearTextOnFocus = false
+		obj.Text, obj.PlaceholderText = "",hint
+		obj.TextColor3 = Color3.fromRGB(225,238,255)
+		obj.Font = Enum.Font.GothamMedium
+		obj.TextSize = 12
+		obj.Parent = folder.Container
+		return obj
+	end
+	local function button(folder,title,fn)
+		folder.AddButton(title,fn)
+	end
+	local function notify(s) ui.Notify("Creative",tostring(s)) end
+	local status = label(library,"")
+	local nameBox = input(library,"Function name")
+	local testSummary, stepSummary, timerBox
+	local function draw()
+		status.Text = (index == 0 and "New" or index.." / "..#items).."   •   "..(draft.enabled and "ON" or "OFF")..(dirty and "   •   Unsaved" or "")
+		testSummary.Text = (draft.any and "ANY" or "ALL").."\n"..(#draft.tests>0 and table.concat(draft.tests,"\n") or "Always")
+		stepSummary.Text = #draft.steps>0 and table.concat(draft.steps,"\n") or "No actions yet"
+	end
+	local function edit() dirty=true; draw() end
+	local function selectRule(i)
+		index=i
+		draft=i==0 and fresh() or table.clone(items[i])
+		draft.tests, draft.steps = table.clone(draft.tests),table.clone(draft.steps)
+		nameBox.Text, timerBox.Text = draft.name,tostring(draft.interval)
+		dirty=false
+		draw()
+	end
+	local function navigate(i)
+		if dirty then notify("Save or discard changes first"); return end
+		selectRule(i)
+	end
+	button(library,"+ New",function() navigate(0) end)
+	button(library,"Previous",function() if #items>0 then navigate(index<=1 and #items or index-1) end end)
+	button(library,"Next",function() if #items>0 then navigate(index%#items+1) end end)
+	button(library,"Duplicate",function()
+		index=0; draft.enabled=false; nameBox.Text=nameBox.Text.." copy"; edit()
+	end)
+	button(library,"Enable / disable",function() draft.enabled=not draft.enabled; edit() end)
+	local function validate()
+		draft.name=nameBox.Text:match("^%s*(.-)%s*$")
+		local seconds=tonumber(timerBox.Text)
+		if draft.name=="" or #draft.name>90 then notify("Enter a short name"); return end
+		if not seconds or seconds<0 or seconds>3600 then notify("Repeat: 0 to 3600 seconds"); return end
+		draft.interval=math.floor(seconds)
+		if not valid(draft) then notify("Add an action first"); return end
+		local passed,reason=pcall(execute,draft,true)
+		if not passed then notify(reason); return end
+		return true
+	end
+	button(library,"Save to CFG",function()
+		if not validate() then return end
+		for i,r in ipairs(items) do if i~=index and r.name==draft.name then notify("Name already used"); return end end
+		if index==0 then index=#items+1 else runtime[items[index]]=nil end
+		items[index]=draft
+		persist(); selectRule(index); notify("Saved: "..draft.name)
+	end)
+	button(library,"Discard edits",function() selectRule(index) end)
+	local confirm,untilTime
+	button(library,"Delete",function()
+		if index==0 then selectRule(0); return end
+		if confirm~=items[index] or os.clock()>untilTime then
+			confirm,untilTime=items[index],os.clock()+4; notify("Press Delete again to remove "..confirm.name); return
+		end
+		runtime[table.remove(items,index)]=nil
+		confirm=nil; persist(); selectRule(math.min(index,#items))
+	end)
+	local function append(list,text)
+		if #list>=12 then notify("Limit: 12 entries"); return end
+		table.insert(list,text); edit()
+	end
+	local names={}
+	for name in pairs(tests) do table.insert(names,name) end
+	table.sort(names)
+	for _,v in ipairs({25,50,75,90,95,100}) do table.insert(names,"Bag >= "..v.."%") end
+	builder.AddDropdown("Add condition",names,false,function(v) append(draft.tests,v) end)
+	local zones={}
+	for _,zone in ipairs(workspace.FlowerZones:GetChildren()) do table.insert(zones,zone.Name) end
+	table.sort(zones)
+	builder.AddDropdown("Add field",zones,false,function(v) append(draft.tests,"Field: "..v) end)
+	button(builder,"ALL / ANY",function() draft.any=not draft.any; edit() end)
+	button(builder,"Invert last",function()
+		local n=#draft.tests
+		if n>0 then
+			local t=draft.tests[n]
+			draft.tests[n]=t:sub(1,4)=="Not " and t:sub(5) or "Not "..t
+			edit()
+		end
+	end)
+	button(builder,"Undo condition",function() if #draft.tests>0 then table.remove(draft.tests); edit() end end)
+	testSummary=label(builder,"Always")
+	label(builder,"Repeat in seconds. 0 = once when conditions become true.")
+	timerBox=input(builder,"0 to 3600")
+	label(builder,"Templates start disabled. Save after editing.")
+	builder.AddDropdown("Template",{"Bag alert","Star bubbles","Precision alert","Bloom picker"},false,function(v)
+		if dirty then notify("Save or discard changes first"); return end
+		selectRule(0); nameBox.Text=v
+		if v=="Bag alert" then draft.tests={"Bag >= 95%"}; draft.steps={"Notify: Bag almost full"}
+		elseif v=="Star bubbles" then draft.tests={"Pop Star"}; draft.steps={"On: Farm Bubbles"}
+		elseif v=="Precision alert" then draft.tests={"Precision x10"}; draft.steps={"Notify: Precision x10"}
+		else draft.tests={"Farming enabled"}; draft.steps={"On: Farm Blooms","On: Farm Petals"} end
+		edit()
+	end)
+	local targets={}
+	for name in pairs(state.creativeControls) do table.insert(targets,name) end
+	table.sort(targets)
+	for _,mode in ipairs({"On","Off"}) do
+		actions.AddDropdown("Turn "..mode,targets,false,function(name) append(draft.steps,mode..": "..name) end)
+	end
+	local message=input(actions,"Notification text")
+	button(actions,"+ Notification",function()
+		if message.Text:find("%S") then append(draft.steps,"Notify: "..message.Text); message.Text="" end
+	end)
+	button(actions,"Undo action",function() if #draft.steps>0 then table.remove(draft.steps); edit() end end)
+	stepSummary=label(actions,"No actions yet")
+	button(actions,"Test conditions",function()
+		if not validate() then return end
+		local success,result=pcall(ready,draft)
+		notify(success and (result and "Matched. No actions run." or "No match. No actions run.") or result)
+	end)
+	button(actions,"Run once now",function()
+		if not validate() then return end
+		local success,reason=pcall(execute,draft,false)
+		notify(success and "Actions completed" or reason)
+	end)
+	label(actions,"Run once ignores conditions. Switches keep their new state. Use an inverted rule to switch back.")
+	for _,box in ipairs({nameBox,timerBox}) do
+		box:GetPropertyChangedSignal("Text"):Connect(edit)
+	end
+	selectRule(#items>0 and 1 or 0)
+	library.Toggle(true); builder.Toggle(true); actions.Toggle(true)
+	threads:Add("creativeRules",function()
+		while task.wait(0.5) do
+			for _,rule in ipairs(items) do
+				if rule.enabled then
+					local success,reason=pcall(tickRule,rule,os.clock())
+					if not success then
+						rule.enabled=false
+						pcall(persist)
+						if items[index]==rule then draft.enabled=false; draw() end
+						notify(rule.name.." stopped: "..tostring(reason))
+					end
+				end
+			end
+		end
+	end)
+end
 			return
 		end
 	end
