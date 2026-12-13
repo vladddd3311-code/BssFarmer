@@ -513,6 +513,7 @@ local cfg = {
 		enabled = false,
 		blacklistedfields = false,
 		highlvlpriority = false,
+        priorityrarity = "Rare",
 		priorityfields = false,
 		rarity = "Common",
 		maintain = false,
@@ -55384,6 +55385,20 @@ do
 end
 
 local function findPuffshroom(v118, v119, v120)
+    local ranks = {Common=1, Rare=2, Epic=3, Legendary=4, Mythic=5}
+    local settings = cfg.puffshrooms
+    local threshold = ranks[settings.priorityrarity] or 2
+    local function rank(name)
+        local value = ranks[name] or 1
+        return value >= threshold and value or 0
+    end
+    local function better(a,b)
+        if not b then return true end
+        if rank(a.rarity) ~= rank(b.rarity) then return rank(a.rarity) > rank(b.rarity) end
+        if a.priofield ~= b.priofield then return a.priofield end
+        if settings.highlvlpriority and a.lvl ~= b.lvl then return a.lvl > b.lvl end
+        return a.d < b.d
+    end
 	if not v118 and not (not cfg.puffshrooms.maintain or not buffs.PuffBlessing or buffs.PuffBlessing.Text.Text ~= "x100" or not (buffs.PuffBlessing.Percent.Size.Y.Scale > 0.3)) then
 		return
 	end
@@ -55450,38 +55465,21 @@ local function findPuffshroom(v118, v119, v120)
 				continue
 			end
 
-			if not (not v120 and (cfg.puffshrooms.rarity == "Common" or not ((cfg.puffshrooms.rarity ~= "Rare" or puffRarity == "Common") and (cfg.puffshrooms.rarity ~= "Epic" or puffRarity == "Common" or puffRarity == "Rare")))) then
-				if not v120 or not (v119 ~= k and not ((v120 ~= "Common" or puffRarity == "Common") and (v120 ~= "Rare" or puffRarity == "Common" or puffRarity == "Rare") and (v120 ~= "Epic" or puffRarity == "Common" or puffRarity == "Rare" or puffRarity == "Epic") and (v120 ~= "Legendary" or puffRarity == "Common" or puffRarity == "Rare" or puffRarity == "Epic" or puffRarity == "Legendary"))) then
-					continue
-				end
-				return true
-			end
+			if not ranks[puffRarity] then puffRarity = "Common" end
+            if ranks[puffRarity] < (ranks[settings.rarity] or 1) then continue end
+            if v120 then
+                if k ~= v119 and rank(puffRarity) > rank(v120) then return true end
+                continue
+            end
+            local candidate = {
+                d = distanceTo(PuffballTop.Position), rarity = puffRarity, lvl = puffLevel, v = k,
+                priofield = not not (v118 == field.Name or settings.priorityfields and settings.priorityfields[field.Name]),
+            }
+            if better(candidate, bestPuffshroom) then bestPuffshroom = candidate end
+        end
+    end
 
-			local distance = distanceTo(PuffballTop.Position)
-
-			if not bestPuffshroom then
-				bestPuffshroom = { d = distance, rarity = puffRarity, lvl = puffLevel, v = k }
-			elseif not (puffRarity ~= "Rare" or bestPuffshroom.rarity ~= "Common") then
-				bestPuffshroom = { d = distance, rarity = puffRarity, lvl = puffLevel, v = k }
-			elseif not (puffRarity ~= "Epic" or not (bestPuffshroom.rarity == "Common" or bestPuffshroom.rarity == "Rare")) then
-				bestPuffshroom = { d = distance, rarity = puffRarity, lvl = puffLevel, v = k }
-			elseif not (puffRarity ~= "Legendary" or not (bestPuffshroom.rarity == "Common" or bestPuffshroom.rarity == "Rare" or bestPuffshroom.rarity == "Epic")) then
-				bestPuffshroom = { d = distance, rarity = puffRarity, lvl = puffLevel, v = k }
-			elseif puffRarity ~= "Mythic" or not (bestPuffshroom.rarity == "Common" or bestPuffshroom.rarity == "Rare" or bestPuffshroom.rarity == "Epic" or bestPuffshroom.rarity == "Legendary") then
-				if puffRarity == bestPuffshroom.rarity then
-					local priorityfields = v118 == field.Name or cfg.puffshrooms.priorityfields and cfg.puffshrooms.priorityfields[field.Name]
-
-					if not ((not priorityfields or not (not bestPuffshroom.priofield or not cfg.puffshrooms.highlvlpriority and distance < bestPuffshroom.d or not (not cfg.puffshrooms.highlvlpriority or not (bestPuffshroom.lvl < puffLevel) and (puffLevel ~= bestPuffshroom.lvl or not (distance < bestPuffshroom.d))))) and not (not priorityfields and not bestPuffshroom.priofield and (not cfg.puffshrooms.highlvlpriority and distance < bestPuffshroom.d or not (not cfg.puffshrooms.highlvlpriority or not (bestPuffshroom.lvl < puffLevel) and (puffLevel ~= bestPuffshroom.lvl or not (distance < bestPuffshroom.d)))))) then
-						bestPuffshroom = { d = distance, rarity = puffRarity, lvl = puffLevel, v = k, priofield = priorityfields }
-					end
-				end
-			else
-				bestPuffshroom = { d = distance, rarity = puffRarity, lvl = puffLevel, v = k }
-			end
-		end
-	end
-
-	if not bestPuffshroom then
+    if not bestPuffshroom then
 		return
 	end
 	return bestPuffshroom.v, bestPuffshroom.rarity, bestPuffshroom.lvl
@@ -64927,7 +64925,8 @@ local combinedIconIds = {}
 			Puffshrooms.AddSlider("Minimum Level", nil, 1, 30, "puffshrooms", "min", { Left = true })
 			Puffshrooms.AddSlider("Maximum Level", nil, 1, 30, "puffshrooms", "max", { Left = true })
 			Puffshrooms.AddSlider("Minimum Time (seconds)", nil, 1, 60, "puffshrooms", "mintime", { Left = true })
-			Puffshrooms.AddDropdown("Minimum Rarity", { "Common", "Rare", "Epic" }, nil, nil, "puffshrooms", "rarity")
+			Puffshrooms.AddDropdown("Priority Puffs", { "Common", "Rare", "Epic", "Legendary", "Mythic" }, nil, nil, "puffshrooms", "priorityrarity")
+            Puffshrooms.AddDropdown("Minimum Rarity", { "Common", "Rare", "Epic" }, nil, nil, "puffshrooms", "rarity")
 			Puffshrooms.AddDropdown("Allowed Fields", availableFields, true, nil, "puffshrooms", "blacklistedfields", { Field = true, Multiple = true, Blacklist = true })
 			Puffshrooms.AddDropdown("Priority Fields", availableFields, true, nil, "puffshrooms", "priorityfields", { Field = true, Multiple = true })
 			followFolder.AddLabel("This will not work if hide other players is enabled")
