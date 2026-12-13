@@ -49,6 +49,7 @@ end
 
 local cfg = {
 	creative = { functions = "[]" },
+	language = "English",
 	vars = {
 		walkspeedenabled = false,
 		antiglide = false,
@@ -1206,6 +1207,7 @@ end
 
 state.modeSwitches = {}
 state.creativeControls = {}
+state.creativeSliders = {}
 state.encodeSettings = function()
     if not state.onlyFarm then return HttpService:JSONEncode(cfg) end
     local original = {}
@@ -1452,7 +1454,195 @@ end
 
 local ui = {}
 local uiParts = {}
-
+do
+	local ru = {
+		["Language"]="Язык",
+		["Home"]="Главная",
+		["Farming"]="Фарм",
+		["Creative"]="Конструктор",
+		["Combat"]="Бой",
+		["Quests"]="Задания",
+		["Planters"]="Горшки",
+		["Toys"]="Устройства",
+		["Looted"]="Добыча",
+		["Minimap"]="Карта",
+		["Config"]="Настройки",
+		["Theme"]="Оформление",
+		["Debug"]="Отладка",
+		["Search"]="Поиск",
+		["No results"]="Нет совпадений",
+		["Movement"]="Движение",
+		["Enable Walk Speed"]="Изменить скорость",
+		["Use Dynamic Walk Speed"]="Динамическая скорость",
+		["Dynamic Walk Speed"]="Динамическая скорость",
+		["Walk Speed"]="Скорость ходьбы",
+		["Walk Speed Multiplier"]="Множитель скорости",
+		["Maximum Walk Speed"]="Макс. скорость",
+		["Tween Speed"]="Скорость перемещения",
+		["Anti Glide"]="Без скольжения",
+		["Use Red Cannon"]="Красная пушка",
+		["Use Jump Shortcuts"]="Срезать путь прыжком",
+		["Config name"]="Название конфига",
+		["Paste config code"]="Вставь код конфига",
+		["Add"]="Добавить",
+		["Copy"]="Копия",
+		["Bind to username"]="Привязать к игроку",
+		["Farm Settings"]="Настройки фарма",
+		["Convert Settings"]="Переработка",
+		["Guiding Star Settings"]="Путеводная звезда",
+		["Sprout Settings"]="Ростки",
+		["Natro Patterns"]="Маршруты Natro",
+		["Face Settings"]="Направление взгляда",
+		["Follow Player"]="Следовать за игроком",
+		["Badges"]="Значки",
+		["Mods"]="Режимы",
+		["World map"]="Карта мира",
+		["Font"]="Шрифт",
+		["Sounds"]="Звуки",
+		["Background"]="Фон",
+		["Boss Timers"]="Таймеры боссов",
+		["Bosses"]="Боссы",
+		["Monsters"]="Монстры",
+		["Quest Settings"]="Настройки заданий",
+		["Main Quest Toggles"]="Основные задания",
+		["Repeatable Quest Toggles"]="Повторные задания",
+		["Feed Settings"]="Кормление",
+		["Planter Timers"]="Таймеры горшков",
+		["Nectar Settings"]="Нектар",
+		["Monthly Rewards"]="Награды месяца",
+		["Miscellaneous"]="Разное",
+		["Boosters"]="Усилители",
+		["Dispensers"]="Раздатчики",
+		["Memory Match"]="Игра на память",
+		["Wind Shrine"]="Святилище ветра",
+		["Materials"]="Материалы",
+		["Stickers"]="Наклейки",
+		["Progression"]="Прогресс",
+		["Hive"]="Улей",
+		["Upgrade Settings"]="Улучшения",
+		["Equipment Settings"]="Снаряжение",
+		["Amulet Settings"]="Амулеты",
+		["Detected Features"]="Особые функции",
+		["Anti Lag"]="Оптимизация",
+		["CPU / RAM Saver"]="Экономия ЦП и памяти",
+		["Hide Tokens"]="Скрывать токены",
+		["Only Hide Honey Tokens"]="Скрывать только мёд",
+		["Hide Particles"]="Скрывать частицы",
+		["Hide Precise Targets"]="Скрывать цели Precise",
+		["Hide Duped Tokens"]="Скрывать копии токенов",
+		["Hide Marks"]="Скрывать метки",
+		["Hide Bees"]="Скрывать пчёл",
+		["Hide Flowers"]="Скрывать цветы",
+		["Destroy Balloons"]="Удалять шары",
+		["Destroy Textures"]="Удалять текстуры",
+		["Field"]="Поле",
+		["Field 2"]="Поле 2",
+		["Autofarm"]="Автофарм",
+		["Auto Dig"]="Автосбор",
+		["Auto Sprinkler"]="Автополив",
+		["Helper"]="Помощник",
+		["Only Farm"]="Только фарм",
+		["Pop Star Speed"]="Скорость при Pop Star",
+		["Scorching Star Speed"]="Скорость при Scorching Star",
+		["Gummy Star Speed"]="Скорость при Gummy Star",
+		["Star Walk Speed"]="Скорость под звездой",
+		["Farm Precise"]="Собирать Precise",
+		["Farm Precise Mark"]="Собирать метку Precise",
+		["Mark Only at 10x"]="Метка только при x10",
+		["Track Precise"]="Отслеживать Precise",
+		["Minimum Time Left To Farm Precise (secs)"]="Мин. остаток Precise (с)",
+		["Farm Petals"]="Собирать лепестки",
+		["Farm Blooms"]="Собирать цветы",
+		["Farm Bubbles"]="Собирать пузыри",
+		["Farm Coconuts"]="Собирать кокосы",
+		["Farm Leaves"]="Собирать листья",
+		["Farm Marks"]="Собирать метки",
+		["Farm Under Clouds"]="Фарм под облаками",
+		["Farm Under Balloons"]="Фарм под шарами",
+		["Farm Fires"]="Собирать огни",
+		["Farm Fireflies"]="Собирать светлячков",
+		["Ignore Honey Tokens"]="Пропускать мёд",
+		["Collect Festive Blessing"]="Собирать Festive Blessing",
+		["Auto Use Materials"]="Автоиспользование",
+		["Configure Materials"]="Выбор материалов",
+		["Use on Pop Star"]="При Pop Star",
+		["Use on Gummy Star"]="При Gummy Star",
+		["Use on Scorching Star"]="При Scorching Star",
+		["My functions"]="Мои функции",
+		["Conditions"]="Условия",
+		["Actions"]="Действия",
+		["+ New"]="Создать",
+		["Previous"]="Назад",
+		["Next"]="Далее",
+		["Duplicate"]="Дублировать",
+		["Enable / disable"]="Вкл. / выкл.",
+		["Save to CFG"]="Сохранить в CFG",
+		["Discard edits"]="Отменить правки",
+		["Delete"]="Удалить",
+		["Stop + pause all"]="Остановить всё",
+		["Resume rules"]="Продолжить",
+		["Show variables"]="Переменные",
+		["Reset variables"]="Сбросить переменные",
+		["Add condition"]="Добавить условие",
+		["Add field"]="Выбрать поле",
+		["ALL / ANY"]="Все / любое",
+		["Invert last"]="Инвертировать последнее",
+		["Undo condition"]="Убрать условие",
+		["Template"]="Шаблон",
+		["Switch is on"]="Включена настройка",
+		["+ Variable check"]="Проверить переменную",
+		["Flow"]="Логика",
+		["If condition"]="Если",
+		["If switch on"]="Если включено",
+		["Toggle"]="Переключить",
+		["Set slider"]="Задать значение",
+		["Edit step"]="Правка шага",
+		["Turn On"]="Включить",
+		["Turn Off"]="Выключить",
+		["+ Notification"]="Уведомление",
+		["Undo action"]="Убрать действие",
+		["Test conditions"]="Проверить условия",
+		["Run once now"]="Запустить один раз",
+		["Function name"]="Имя функции",
+		["Argument / step number"]="Аргумент / номер шага",
+		["Notification text"]="Текст уведомления",
+		["Step editor"]="Редактор шагов",
+		["Load steps"]="Загрузить шаги",
+		["Apply steps"]="Применить шаги",
+		["Repeat in seconds. 0 = once when conditions become true."]="Повтор в секундах. 0 — один раз при выполнении условий.",
+		["Templates start disabled. Save after editing."]="Шаблоны выключены. Сохраните после правки.",
+		["Flow: If → actions → Else → actions → End. Repeat needs End. Return exits a function."]="If → действия → Else → действия → End. После Repeat нужен End. Return завершает функцию.",
+		["Argument: Wait in seconds, Repeat 1–100, Call by saved name. Set/Add: count 1. If variable: count >= 3. Notify: {count}."]="Wait — секунды, Repeat — 1–100, Call — имя функции. Set/Add: count 1. If variable: count >= 3. Notify: {count}.",
+		["Variables start at 0 and reset on reload. Call runs the saved steps without checking the trigger."]="Переменные сбрасываются при загрузке. Call вызывает шаги без проверки условий запуска.",
+		["Run once ignores conditions. Switches keep their new state. Use an inverted rule to switch back."]="Разовый запуск игнорирует условия. Для возврата настроек создайте обратное правило.",
+	}
+	local bound=setmetatable({}, {__mode="k"})
+	function ui.tr(key)
+		return cfg and cfg.language=="Русский" and ru[key] or key
+	end
+	function ui.bindText(obj,key,prefix,suffix,prop)
+		prop=prop or "Text"
+		local value=(prefix or "")..ui.tr(key)..(suffix or "")
+		if ru[key] then bound[obj]={key,prefix or "",suffix or "",prop,value} else bound[obj]=nil end
+		obj[prop]=value
+	end
+	function ui.applyLanguage()
+		for obj,data in pairs(bound) do
+			if obj[data[4]]==data[5] then
+				data[5]=data[2]..ui.tr(data[1])..data[3]
+				obj[data[4]]=data[5]
+			end
+		end
+	end
+	function ui.fold(text)
+		return (text:lower():gsub(utf8.charpattern,function(ch)
+			local cp=utf8.codepoint(ch)
+			if cp>=1040 and cp<=1071 then return utf8.char(cp+32) end
+			if cp==1025 then return "ё" end
+			return ch
+		end))
+	end
+end
 if _G.atlas then
 	_G.atlas:Destroy()
 	local now = os.clock()
@@ -2550,7 +2740,7 @@ do
 	local TextBox = Instance.new("TextBox")
 	TextBox.BackgroundTransparency = 1
 	TextBox.Font = Enum.Font.GothamBold
-	TextBox.PlaceholderText = "Search"
+	ui.bindText(TextBox,"Search",nil,nil,"PlaceholderText")
 	TextBox.PlaceholderColor3 = Color3.fromRGB(237, 237, 237)
 	TextBox.Text = ""
 	TextBox.TextColor3 = Color3.fromRGB(237, 237, 237)
@@ -2569,7 +2759,7 @@ do
 	local results = ScrollingFrame
 	TextBox.ClearTextOnFocus = false
 	TextBox:GetPropertyChangedSignal("Text"):Connect(function()
-		local query = TextBox.Text:lower():match("^%s*(.-)%s*$")
+		local query = ui.fold(TextBox.Text):match("^%s*(.-)%s*$")
 		for _, item in ipairs(results:GetChildren()) do
 			if item.Name == "SearchResult" then item:Destroy()
 			elseif item:IsA("TextButton") then item.Visible = query == "" end
@@ -2601,8 +2791,8 @@ do
 			button.Parent = results
 		end
 		for _, entry in ipairs(fieldClones) do
-			local title = tostring(entry.title and entry.title.Text or entry.name)
-			if title:lower():find(query,1,true) and (entry.row.Parent == results or entry.row.Visible) and entry.row.Parent and (not entry.folder or entry.folder.Visible) then
+			local title = tostring(entry.title and entry.title.Text or ui.tr(entry.name))
+			if (ui.fold(title):find(query,1,true) or ui.fold(tostring(entry.name)):find(query,1,true)) and (entry.row.Parent == results or entry.row.Visible) and entry.row.Parent and (not entry.folder or entry.folder.Visible) then
 				addResult(title, entry.path, entry.open)
 			end
 		end
@@ -2651,7 +2841,7 @@ do
 
 		clone.TabIcon.Image = image
 		clone.TabIcon.Visible = false
-		clone.Text = "   " .. tabName
+		ui.bindText(clone,tabName,"   ")
 		local ScrollingFrame2 = Instance.new("ScrollingFrame")
 		ScrollingFrame2.Name = "Tab"
 		ScrollingFrame2.AutomaticCanvasSize = Enum.AutomaticSize.Y
@@ -2884,7 +3074,7 @@ do
 				end
 			end
 
-			textButton.Text = "   " .. folderName
+			ui.bindText(textButton,folderName,"   ")
 			textButton.TextTruncate = Enum.TextTruncate.AtEnd
 			textButton.Size = UDim2.new(1, -28, 0, 22)
 			clone4.BackgroundColor3=Color3.fromRGB(20,30,48)
@@ -2948,7 +3138,7 @@ do
 
 			folderApi.AddLabel = function(n)
 				local L = uiParts.label:Clone()
-				L.Text = n
+				ui.bindText(L,n)
 				L.Size = UDim2.new(1, 0, 0, 17)
 				L.Parent = box
 				indexControl(n, L, L)
@@ -2963,7 +3153,7 @@ do
 				end
 
 				if tabName == "Creative" then clone5.Size = UDim2.new(1,-8,0,26) end
-				clone5.Text = text
+				ui.bindText(clone5,text)
 				clone5.Parent = box
 				indexControl(text, clone5, clone5)
 
@@ -2997,7 +3187,7 @@ do
 				local clone5 = uiParts.switch:Clone()
 				local switch = clone5.Switch
 				local title2 = switch.Title
-				title2.Text = text
+				ui.bindText(title2,text)
 				clone5.Parent = box
 
 				if not (not options or not options.Tooltip) then
@@ -3106,7 +3296,7 @@ do
 				end
 
 				switchApi.SetTitle = function(text2)
-					title2.Text = text2
+					ui.bindText(title2,text2)
 				end
 
 				switchApi.IsVisible = function()
@@ -3137,7 +3327,7 @@ do
 					clone5.Size = UDim2.new(0, options.Size, 0, 20)
 				end
 
-				textBox.PlaceholderText = placeholderText
+				ui.bindText(textBox,placeholderText,nil,nil,"PlaceholderText")
 				clone5.Parent = box
 
 				textBox.FocusLost:Connect(function()
@@ -3190,7 +3380,7 @@ do
 				local objects = box2.Objects
 				local textButton2 = clone5.TextButton
 				local indicator = textButton2.Indicator
-				textButton2.Text = "   " .. dropdownTitle
+				ui.bindText(textButton2,dropdownTitle,"   ")
 				clone5.Parent = box
 				local blacklist = options and options.Blacklist
 				local multiple = options and options.Multiple
@@ -3200,7 +3390,7 @@ do
 
 				if not multiple and not (not configTable or not configTable[configKey]) then
 					local currentValue = configTable[configKey]
-					textButton2.Text = "   " .. dropdownTitle .. ": " .. currentValue
+					ui.bindText(textButton2,dropdownTitle,"   ",": "..currentValue)
 
 					if callback then
 						callback(currentValue, currentValue)
@@ -3211,7 +3401,7 @@ do
 					if newValue then
 						if not multiple or not itemsAreKeyed then
 							if not multiple then
-								textButton2.Text = "   " .. dropdownTitle .. ": " .. newValue
+								ui.bindText(textButton2,dropdownTitle,"   ",": "..newValue)
 							else
 								for _, itemName in ipairs(items) do
 									local itemValue = newValue[itemName]
@@ -3317,7 +3507,7 @@ do
 					if not multiple then
 						TextButton3.MouseButton1Click:Connect(function()
 							if not options or not options.Noupdate then
-								textButton2.Text = "   " .. dropdownTitle .. ": " .. itemName
+								ui.bindText(textButton2,dropdownTitle,"   ",": "..itemName)
 							end
 
 							isOpen = false
@@ -3399,12 +3589,12 @@ do
 				end
 
 				dropdownApi.SetTitle = function(newTitle)
-					textButton2.Text = "   " .. newTitle
+					ui.bindText(textButton2,newTitle,"   ")
 					dropdownTitle = newTitle
 				end
 
 				dropdownApi.SetValue = function(newValue)
-					textButton2.Text = "   " .. dropdownTitle .. ": " .. newValue
+					ui.bindText(textButton2,dropdownTitle,"   ",": "..newValue)
 				end
 
 				dropdownApi.IsVisible = function()
@@ -3634,7 +3824,7 @@ do
 				local lastValue = nil
 				local configTable = configSource and type(configSource) == "string" and cfg[configSource] or configSource
 				local title2 = clone5.Title
-				title2.Text = sliderTitle
+				ui.bindText(title2,sliderTitle)
 
 				if left then
 					title2.TextXAlignment = Enum.TextXAlignment.Left
@@ -3685,7 +3875,7 @@ do
 				end
 
 				sliderApi.SetTitle = function(newTitle)
-					title2.Text = newTitle
+					ui.bindText(title2,newTitle)
 				end
 
 				if configSource then
@@ -3696,13 +3886,16 @@ do
 					end
 				end
 
+				if configSource=="autofarm" and folderName=="Farm Settings" then
+					state.creativeSliders[sliderTitle]={api=sliderApi,min=minValue,max=maxValue}
+				end
 				return sliderApi
 			end
 
 			folderApi.AddModal = function(n, y, o, Z, p)
 				local P = uiParts.button:Clone()
 				P.Size = UDim2.new(0, o, 0, 20)
-				P.Text = n
+				ui.bindText(P,n)
 				P.Parent = box
 				indexControl(n, P, P)
 
@@ -66761,6 +66954,13 @@ more accurate dodging]],
 				local config = controls.config
 				local Movement = config.AddFolder("Movement")
 				local Settings = config.AddFolder("Config", true)
+				ui.applyLanguage()
+				local languageMenu=Settings.AddDropdown("Language",{"English","Русский"},false,function(choice)
+					cfg.language=choice
+					ui.applyLanguage()
+					saveConfig()
+				end)
+				languageMenu.SetValue(cfg.language)
 				local cannonSwitch = nil
 				local jumpSwitch = nil
 				local tweenSpeedSlider = nil
@@ -67067,13 +67267,16 @@ more accurate dodging]],
                     end
                     local header=create("Frame",{Size=UDim2.new(1,0,0,38),BackgroundTransparency=1},box)
                     local input=create("TextBox",{Position=UDim2.fromOffset(0,2),Size=UDim2.new(1,-76,0,32),Text="",PlaceholderText="Название конфига",Font=Enum.Font.GothamBold,TextSize=11,TextColor3=Color3.fromRGB(235,241,255),PlaceholderColor3=Color3.fromRGB(151,170,198),BackgroundColor3=Color3.fromRGB(18,28,49),BorderSizePixel=0,ClearTextOnFocus=false},header)
+                    ui.bindText(input,"Config name",nil,nil,"PlaceholderText")
                     rounded(input,8)
                     local reset=button(header,"",UDim2.fromOffset(30,30)); reset.Position=UDim2.new(1,-68,0,3); arrows(reset)
                     local add=button(header,"+",UDim2.fromOffset(30,30)); add.Position=UDim2.new(1,-32,0,3)
                     local importRow=create("Frame",{Size=UDim2.new(1,0,0,34),BackgroundTransparency=1},box)
                     local importInput=create("TextBox",{Size=UDim2.new(1,-82,1,0),Text="",PlaceholderText="Вставь код конфига",Font=Enum.Font.GothamBold,TextSize=10,TextColor3=Color3.fromRGB(235,241,255),PlaceholderColor3=Color3.fromRGB(151,170,198),BackgroundColor3=Color3.fromRGB(18,28,49),BorderSizePixel=0,ClearTextOnFocus=false},importRow)
+                    ui.bindText(importInput,"Paste config code",nil,nil,"PlaceholderText")
                     rounded(importInput,8)
                     local importButton=button(importRow,"Добавить",UDim2.fromOffset(78,34)); importButton.Position=UDim2.new(1,-78,0,0); importButton.TextSize=10
+                    ui.bindText(importButton,"Add")
                     local rows={}
                     local nickname=create("TextBox",{Size=UDim2.new(1,0,0,30),Text=localPlayer.Name,PlaceholderText="Roblox username",Font=Enum.Font.GothamBold,TextSize=11,TextColor3=Color3.fromRGB(235,241,255),BackgroundColor3=Color3.fromRGB(18,28,49),BorderSizePixel=0,ClearTextOnFocus=false},box)
                     rounded(nickname,8)
@@ -67123,6 +67326,7 @@ more accurate dodging]],
                             row.Size=UDim2.new(1,0,0,70)
                             load.Size=UDim2.new(1,-112,0,36)
                             local bind=button(row,"Bind to username",UDim2.new(1,-12,0,26)); bind.Position=UDim2.fromOffset(6,39); bind.TextSize=10
+                    ui.bindText(bind,"Bind to username")
                             bind.MouseButton1Click:Connect(function()
                                 local nick=nickname.Text:match("^%s*(.-)%s*$")
                                 if not nick or not nick:match("^[%w_]+$") or #nick>20 then nickname:CaptureFocus(); return end
@@ -67131,6 +67335,7 @@ more accurate dodging]],
                             end)
                             local overwrite=button(row,"",UDim2.fromOffset(29,29)); overwrite.Position=UDim2.new(1,-102,0,5); arrows(overwrite)
                             local copy=button(row,"Copy",UDim2.fromOffset(32,29)); copy.Position=UDim2.new(1,-68,0,5); copy.TextSize=9
+                    ui.bindText(copy,"Copy")
                             copy.MouseButton1Click:Connect(function()
                                 local ok,data=pcall(function() return HttpService:JSONDecode(readfile("atlas/"..name..".json")) end)
                                 if not ok or type(data)~="table" then ui.Notify("Config","Не удалось прочитать конфиг"); return end
@@ -68213,9 +68418,10 @@ do
 	local builder = controls.creative.AddFolder("Conditions")
 	local actions = controls.creative.AddFolder("Actions")
 	local items, runtime = {}, {}
+	local vars, paused = {}, false
 	local function valid(r)
 		if type(r) ~= "table" or type(r.name) ~= "string" or type(r.tests) ~= "table" or type(r.steps) ~= "table" then return false end
-		if #r.tests > 12 or #r.steps > 12 or #r.steps == 0 then return false end
+		if #r.tests > 12 or #r.steps > 64 or #r.steps == 0 then return false end
 		for _, list in ipairs({r.tests,r.steps}) do
 			for _, v in ipairs(list) do if type(v) ~= "string" then return false end end
 		end
@@ -68246,7 +68452,18 @@ do
 		local threshold = tonumber(key:match("^Bag >= (%d+)%%$"))
 		local field = key:match("^Field: (.+)$")
 		local yes
-		if threshold then
+				local var,op,value=key:match("^Var ([%a_][%w_]*)%s*([<>=~]+)%s*([%d%.%-]+)$")
+		local switch=key:match("^Enabled (.+)$")
+		if var then
+			local a,b=vars[var] or 0,tonumber(value)
+			assert(b,"Invalid variable value")
+			local result={["=="]=a==b,["~="]=a~=b,[">"]=a>b,["<"]=a<b,[">="]=a>=b,["<="]=a<=b}
+			assert(result[op]~=nil,"Unknown comparison")
+			yes=result[op]
+		elseif switch then
+			assert(state.creativeControls[switch],"Unknown switch: "..switch)
+			yes=state.creativeControls[switch].get()
+		elseif threshold then
 			local stats = localPlayer.CoreStats
 			yes = stats.Pollen.Value * 100 >= threshold * math.max(1,stats.Capacity.Value)
 		elseif field then yes = currentFieldName == field
@@ -68262,19 +68479,109 @@ do
 		end
 		return #r.tests == 0 or not r.any
 	end
-	local function execute(r, preview)
-		for _, step in ipairs(r.steps) do
-			local mode, name = step:match("^(%a+): (.+)$")
-			if mode == "Notify" then
-				if not preview then ui.Notify(r.name,name) end
-			elseif (mode == "On" or mode == "Off") and state.creativeControls[name] then
-				local entry = state.creativeControls[name]
-				local desired = mode == "On"
-				if not preview and entry.get() ~= desired then entry.api.Set(desired) end
-			else error("Unknown action: "..step) end
+	local jobs, generation = {}, 0
+	local function lookup(name)
+		for _,r in ipairs(items) do if r.name==name then return r end end
+	end
+	local function compile(rule, stack, cache, depth)
+		assert(depth<=12 and not stack[rule.name],"Recursive call or nesting limit: "..rule.name)
+		if cache[rule] then return cache[rule] end
+		stack[rule.name]=true
+		local program, blocks = {}, {}
+		for i,line in ipairs(rule.steps) do
+			local op,arg=line:match("^(%a+):%s*(.+)$")
+			op=op or line
+			local cmd={op=op,arg=arg}
+			program[i]=cmd
+			local function check(ok) assert(ok,rule.name.." #"..i..": "..line) end
+			if op=="If" or op=="Repeat" then
+				if op=="If" then check(arg); matches(arg)
+				else cmd.count=tonumber(arg); check(cmd.count and cmd.count%1==0 and cmd.count>=1 and cmd.count<=100) end
+				table.insert(blocks,i)
+			elseif op=="Else" then
+				local head=program[blocks[#blocks]]
+				check(head and head.op=="If" and not head.alt)
+				head.alt=i
+			elseif op=="End" then
+				local start=table.remove(blocks)
+				check(start)
+				local head=program[start]
+				head.finish=i
+				if head.alt then program[head.alt].finish=i end
+				if head.op=="Repeat" then cmd.back=start end
+			elseif op=="Wait" then
+				cmd.delay=tonumber(arg); check(cmd.delay and cmd.delay>=0 and cmd.delay<=3600)
+			elseif op=="Call" then
+				local sub=lookup(arg); check(sub)
+				cmd.code=compile(sub,stack,cache,depth+1)
+			elseif op=="Set" or op=="Add" then
+				check(arg)
+				local key,num=arg:match("^([%a_][%w_]*)%s+([%d%.%-]+)$")
+				cmd.key,cmd.num=key,tonumber(num)
+				check(key and cmd.num and math.abs(cmd.num)<=1e9)
+			elseif op=="Notify" then check(arg)
+			elseif op=="On" or op=="Off" or op=="Toggle" then check(state.creativeControls[arg])
+			elseif op=="Slider" then
+				check(arg)
+				local name,value=arg:match("^(.+) = ([%d%.%-]+)$")
+				cmd.slider,cmd.num=state.creativeSliders[name],tonumber(value)
+				check(cmd.slider and cmd.num and cmd.num>=cmd.slider.min and cmd.num<=cmd.slider.max)
+			else check(op=="Return") end
+		end
+		assert(#blocks==0,"Missing End after step "..tostring(blocks[#blocks]))
+		stack[rule.name]=nil
+		cache[rule]=program
+		return program
+	end
+	local function runCode(program,job)
+		local pc,counts=1,{}
+		while pc<=#program do
+			if generation~=job.gen or not state or jobs[job.name]~=job then return end
+			job.count+=1
+			assert(job.count<=2000,"Step limit exceeded")
+			if job.count%40==0 then task.wait(); continue end
+			local cmd=program[pc]
+			local op,arg=cmd.op,cmd.arg
+			if op=="If" then
+				if not matches(arg) then pc=cmd.alt or cmd.finish end
+			elseif op=="Else" then pc=cmd.finish
+			elseif op=="Repeat" then counts[pc]=cmd.count
+			elseif op=="End" and cmd.back then
+				counts[cmd.back]-=1
+				if counts[cmd.back]>0 then pc=cmd.back end
+			elseif op=="Wait" then task.wait(cmd.delay)
+			elseif op=="Call" then runCode(cmd.code,job)
+			elseif op=="Return" then return
+			elseif op=="Notify" then
+				local message=arg:gsub("{([%w_]+)}",function(key) return tostring(vars[key] or 0) end)
+				ui.Notify(job.name,message)
+			elseif op=="Add" then vars[cmd.key]=(vars[cmd.key] or 0)+cmd.num
+			elseif op=="Set" then vars[cmd.key]=cmd.num
+			elseif op=="Slider" then cmd.slider.api.Set(cmd.num)
+			elseif op~="End" then
+				local entry=state.creativeControls[arg]
+				local desired=op=="On" or (op=="Toggle" and not entry.get())
+				if entry.get()~=desired then entry.api.Set(desired) end
+			end
+			pc+=1
 		end
 	end
+	local function execute(r,preview)
+		local program=compile(r,{},{},1)
+		if preview then return end
+		assert(not jobs[r.name],"Already running: "..r.name)
+		local job={name=r.name,gen=generation,count=0}
+		jobs[r.name]=job
+		task.spawn(function()
+			local success,err=pcall(runCode,program,job)
+			if jobs[r.name]==job then
+				jobs[r.name]=nil
+				if not success and state then ui.Notify("Creative",tostring(err)) end
+			end
+		end)
+	end
 	local function tickRule(r, now)
+		if paused or jobs[r.name] then return end
 		local status = runtime[r] or {}
 		runtime[r] = status
 		if not ready(r) then status.active = false; return end
@@ -68299,7 +68606,8 @@ do
 		obj.Name = "CreativeInput"
 		obj.Size = UDim2.new(1,-8,0,30)
 		obj.ClearTextOnFocus = false
-		obj.Text, obj.PlaceholderText = "",hint
+		obj.Text = ""
+		ui.bindText(obj,hint,nil,nil,"PlaceholderText")
 		obj.TextColor3 = Color3.fromRGB(225,238,255)
 		obj.Font = Enum.Font.GothamMedium
 		obj.TextSize = 12
@@ -68314,9 +68622,11 @@ do
 	local nameBox = input(library,"Function name")
 	local testSummary, stepSummary, timerBox
 	local function draw()
-		status.Text = (index == 0 and "New" or index.." / "..#items).."   •   "..(draft.enabled and "ON" or "OFF")..(dirty and "   •   Unsaved" or "")
+		status.Text = (paused and "PAUSED • " or "")..(index == 0 and "New" or index.." / "..#items).."   •   "..(draft.enabled and "ON" or "OFF")..(dirty and "   •   Unsaved" or "")
 		testSummary.Text = (draft.any and "ANY" or "ALL").."\n"..(#draft.tests>0 and table.concat(draft.tests,"\n") or "Always")
-		stepSummary.Text = #draft.steps>0 and table.concat(draft.steps,"\n") or "No actions yet"
+		local lines={}
+		for i,v in ipairs(draft.steps) do lines[i]=i..". "..v end
+		stepSummary.Text = #lines>0 and table.concat(lines,"\n") or "No actions yet"
 	end
 	local function edit() dirty=true; draw() end
 	local function selectRule(i)
@@ -68353,6 +68663,7 @@ do
 		if not validate() then return end
 		for i,r in ipairs(items) do if i~=index and r.name==draft.name then notify("Name already used"); return end end
 		if index==0 then index=#items+1 else runtime[items[index]]=nil end
+		if items[index] then jobs[items[index].name]=nil end
 		items[index]=draft
 		persist(); selectRule(index); notify("Saved: "..draft.name)
 	end)
@@ -68363,11 +68674,13 @@ do
 		if confirm~=items[index] or os.clock()>untilTime then
 			confirm,untilTime=items[index],os.clock()+4; notify("Press Delete again to remove "..confirm.name); return
 		end
+		jobs[items[index].name]=nil
 		runtime[table.remove(items,index)]=nil
 		confirm=nil; persist(); selectRule(math.min(index,#items))
 	end)
 	local function append(list,text)
-		if #list>=12 then notify("Limit: 12 entries"); return end
+		local limit=list==draft.steps and 64 or 12
+		if #list>=limit then notify("Limit: "..limit.." entries"); return end
 		table.insert(list,text); edit()
 	end
 	local names={}
@@ -68405,6 +68718,60 @@ do
 	local targets={}
 	for name in pairs(state.creativeControls) do table.insert(targets,name) end
 	table.sort(targets)
+	local argument=input(actions,"Argument / step number")
+	local function step(text) append(draft.steps,text) end
+	actions.AddDropdown("Flow",{"Else","End","Return","Wait","Repeat","Call","Set","Add","If variable"},false,function(op)
+		if op=="Else" or op=="End" or op=="Return" then step(op); return end
+		local value=argument.Text:match("^%s*(.-)%s*$")
+		if value=="" then notify("Enter an argument above first"); return end
+		step(op=="If variable" and "If: Var "..value or op..": "..value)
+	end)
+	actions.AddDropdown("If condition",names,false,function(v) step("If: "..v) end)
+	actions.AddDropdown("If switch on",targets,false,function(v) step("If: Enabled "..v) end)
+	actions.AddDropdown("Toggle",targets,false,function(v) step("Toggle: "..v) end)
+	local sliders={}
+	for key in pairs(state.creativeSliders) do table.insert(sliders,key) end
+	table.sort(sliders)
+	actions.AddDropdown("Set slider",sliders,false,function(v)
+		local s=state.creativeSliders[v]
+		local n=tonumber(argument.Text)
+		if not n or n<s.min or n>s.max then notify("Enter "..s.min.." to "..s.max); return end
+		step("Slider: "..v.." = "..n)
+	end)
+	builder.AddDropdown("Switch is on",targets,false,function(v) append(draft.tests,"Enabled "..v) end)
+	local expression=input(builder,"Example: count >= 3")
+	button(builder,"+ Variable check",function()
+		local test="Var "..expression.Text
+		if not pcall(matches,test) then notify("Example: count >= 3"); return end
+		append(draft.tests,test)
+	end)
+	button(library,"Stop + pause all",function()
+		generation+=1; table.clear(jobs); paused=true; draw()
+	end)
+	button(library,"Resume rules",function() paused=false; table.clear(runtime); draw() end)
+	button(library,"Show variables",function()
+		local list={}
+		for k,v in pairs(vars) do table.insert(list,k.." = "..v) end
+		table.sort(list); notify(#list>0 and table.concat(list,"\n") or "No variables yet")
+	end)
+	button(library,"Reset variables",function() table.clear(vars) end)
+	local function lineNumber()
+		local n=tonumber(argument.Text)
+		if n and n%1==0 and draft.steps[n] then return n end
+		notify("Enter a step number above")
+	end
+	actions.AddDropdown("Edit step",{"Move up","Move down","Remove","Duplicate step","Insert last before"},false,function(op)
+		local n=lineNumber()
+		if not n then return end
+		local list=draft.steps
+		if op=="Remove" then table.remove(list,n)
+		elseif op=="Duplicate step" and #list<64 then table.insert(list,n,list[n])
+		elseif op=="Insert last before" then table.insert(list,n,table.remove(list))
+		elseif op=="Move up" and n>1 then list[n],list[n-1]=list[n-1],list[n]
+		elseif op=="Move down" and n<#list then list[n],list[n+1]=list[n+1],list[n] end
+		edit()
+	end)
+
 	for _,mode in ipairs({"On","Off"}) do
 		actions.AddDropdown("Turn "..mode,targets,false,function(name) append(draft.steps,mode..": "..name) end)
 	end
@@ -68421,19 +68788,45 @@ do
 	end)
 	button(actions,"Run once now",function()
 		if not validate() then return end
+		if paused then notify("Resume rules first"); return end
 		local success,reason=pcall(execute,draft,false)
-		notify(success and "Actions completed" or reason)
+		notify(success and "Run accepted" or reason)
 	end)
 	label(actions,"Run once ignores conditions. Switches keep their new state. Use an inverted rule to switch back.")
 	for _,box in ipairs({nameBox,timerBox}) do
 		box:GetPropertyChangedSignal("Text"):Connect(edit)
 	end
+	label(builder,"Flow: If → actions → Else → actions → End. Repeat needs End. Return exits a function.")
+	label(builder,"Argument: Wait in seconds, Repeat 1–100, Call by saved name. Set/Add: count 1. If variable: count >= 3. Notify: {count}.")
+	label(builder,"Variables start at 0 and reset on reload. Call runs the saved steps without checking the trigger.")
+	local editor=controls.creative.AddFolder("Step editor")
+	local source=input(editor,"On: Farm Petals")
+	source.MultiLine=true
+	source.TextWrapped=true
+	source.Size=UDim2.new(1,-8,0,170)
+	source.TextXAlignment=Enum.TextXAlignment.Left
+	source.TextYAlignment=Enum.TextYAlignment.Top
+	source.ClipsDescendants=true
+	button(editor,"Load steps",function() source.Text=table.concat(draft.steps,"\n") end)
+	button(editor,"Apply steps",function()
+		local steps={}
+		for line in source.Text:gmatch("[^\r\n]+") do
+			if line:find("%S") then table.insert(steps,line:match("^%s*(.-)%s*$")) end
+		end
+		if #steps<1 or #steps>64 then notify("1–64 steps"); return end
+		local candidate=table.clone(draft)
+		candidate.steps=steps
+		local good,err=pcall(execute,candidate,true)
+		if not good then notify(err); return end
+		draft.steps=steps; edit()
+	end)
+	editor.Toggle(true)
 	selectRule(#items>0 and 1 or 0)
 	library.Toggle(true); builder.Toggle(true); actions.Toggle(true)
 	threads:Add("creativeRules",function()
 		while task.wait(0.5) do
 			for _,rule in ipairs(items) do
-				if rule.enabled then
+				if rule.enabled and not paused then
 					local success,reason=pcall(tickRule,rule,os.clock())
 					if not success then
 						rule.enabled=false
