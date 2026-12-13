@@ -6129,6 +6129,9 @@ do
 		TeleportService:Teleport(game.PlaceId, localPlayer)
 	end))
 
+		for _, part in ipairs(workspace.Particles:GetChildren()) do
+			if part.Name == "PetalPart" and part:IsA("BasePart") then tracked.petals[part] = true end
+		end
 	connections:Add("particles", workspace.Particles.ChildAdded:Connect(function(n)
 		local L = n.Name
 
@@ -6208,7 +6211,7 @@ do
 			tracked.stickbugtext[n] = true
 		elseif (L == "Gust" or L == "TornadoInstance") and cfg.combat.killwindy then
 			tracked.avoid[n] = 22
-		elseif L == "PetalPart" and (cfg.autofarm.farmpetals or cfg.autoquest.blooms) then
+		elseif L == "PetalPart" and n:IsA("BasePart") then
 			tracked.petals[n] = true
 		end
 	end))
@@ -6610,6 +6613,10 @@ do
 				connections:Cancel("blooms2")
 			end
 		else
+			table.clear(tracked.blooms)
+			for _, plant in ipairs(workspace.Happenings.PoppablePlants:GetChildren()) do
+				tracked.blooms[plant] = true
+			end
 			connections:Add("blooms", workspace.Happenings.PoppablePlants.ChildAdded:Connect(function(child)
 				tracked.blooms[child] = true
 			end))
@@ -43054,7 +43061,7 @@ do
 								threadCount += 1
 								tracked.petals[petalEntry] = true
 
-								threads.list[threadCount] = task.delay(effectData.Duration, function()
+								threads.list[threadCount] = task.delay(math.max(5, tonumber(effectData.Duration) or 0), function()
 									if tracked then
 										tracked.petals[petalEntry] = nil
 									end
@@ -45483,6 +45490,53 @@ do
             return best
         end
 
+function tokenSys.pickPetal(opts)
+	if not (cfg.autofarm.farmblooms or cfg.autofarm.farmpetals or opts.petals) then return end
+	local best, shortest
+	for k in pairs(tracked.petals) do
+		if touchedMarks[k] or (k.Name ~= true and not k.Parent) then continue end
+		local pos = k.Position
+		if not pos then continue end
+		local inField = (k.Name == true and k.ZoneName == currentFieldName and currentFieldName ~= nil)
+			or (currentField and getFieldAt(pos) == currentField)
+		if not inField and not (opts.ignorefield and not getFieldAt(pos)) then continue end
+		if opts.avoid and isPathClear(pos, opts.avoid) then continue end
+		local d = distanceTo(pos, true)
+		if not best or d < shortest then best, shortest = k, d end
+	end
+	return best
+end
+
+function tokenSys.collectPetal(petal)
+	local deadline, nextMove = os.clock() + 3, 0
+	local nearSince
+	while tracked and tracked.petals[petal] and os.clock() < deadline do
+		if not state or state.stop or state.fasttween or getHumanoid().Health <= 0 then return end
+		if petal.Name ~= true and not petal.Parent then break end
+		local pos, now = petal.Position, os.clock()
+		if distanceTo(pos, true) <= 1.25 then
+			nearSince = nearSince or now
+			if now - nearSince >= 0.25 then
+				if petal.Name == true then tracked.petals[petal] = nil end
+				break
+			end
+		else
+			nearSince = nil
+		end
+		if now >= nextMove then
+			farmMoveTo(Vector3.new(pos.X, getRootPart().Position.Y, pos.Z))
+			nextMove = now + 0.12
+		end
+		RunService.Heartbeat:Wait()
+	end
+	-- Removal events own the lifetime. Retry a missed pickup after a short pause.
+	if tracked and tracked.petals[petal] then
+		touchedMarks[petal] = true
+		task.delay(0.45, function() touchedMarks[petal] = nil end)
+	end
+	return true
+end
+
         pickTarget = function(opts)
 			local smiley = prioritySmiley(opts)
 			if smiley then return "Duped Smiley", smiley end
@@ -46723,29 +46777,8 @@ do
 					end
 				end
 
-				if not (not autofarm.farmblooms and not autofarm.farmpetals and not opts.petals) then
-					for k in pairs(tracked.petals) do
-						if not touchedMarks[k] then
-							if (not opts.ignorefield or getFieldAt(k.Position)) and (k.Name ~= true or k.ZoneName ~= currentFieldName) then
-								if k.Name == true or not (not opts.ignorefield and getFieldAt(k.Position) == currentField) then
-									continue
-								end
-							end
-
-							if not opts.avoid or not isPathClear(k.Position, opts.avoid) then
-								petalDistance = distanceTo(k.Position, true)
-
-								if not bestTarget or petalDistance < bestTarget.d then
-									bestTarget = { d = petalDistance, v = k }
-								end
-							end
-						end
-					end
-
-					if bestTarget then
-						return "Petal", bestTarget.v
-					end
-				end
+				local petal = tokenSys.pickPetal(opts)
+				if petal then return "Petal", petal end
 
 				if not (not autofarm.farmdupedtokens and not opts.dupedtokensquest) then
 					for k, dupedtoken in pairs(tracked.dupedtokens) do
@@ -48007,29 +48040,8 @@ do
 							end
 						end
 
-						if not (not autofarm.farmblooms and not autofarm.farmpetals and not opts.petals) then
-							for k in pairs(tracked.petals) do
-								if not touchedMarks[k] then
-									if (not opts.ignorefield or getFieldAt(k.Position)) and (k.Name ~= true or k.ZoneName ~= currentFieldName) then
-										if k.Name == true or not (not opts.ignorefield and getFieldAt(k.Position) == currentField) then
-											continue
-										end
-									end
-
-									if not opts.avoid or not isPathClear(k.Position, opts.avoid) then
-										petalDistance = distanceTo(k.Position, true)
-
-										if not bestTarget or petalDistance < bestTarget.d then
-											bestTarget = { d = petalDistance, v = k }
-										end
-									end
-								end
-							end
-
-							if bestTarget then
-								return "Petal", bestTarget.v
-							end
-						end
+						local petal = tokenSys.pickPetal(opts)
+						if petal then return "Petal", petal end
 
 						if not (not autofarm.farmdupedtokens and not opts.dupedtokensquest) then
 							for k, dupedtoken in pairs(tracked.dupedtokens) do
@@ -49304,29 +49316,8 @@ do
 				end
 			end
 
-			if not (not autofarm.farmblooms and not autofarm.farmpetals and not opts.petals) then
-				for k in pairs(tracked.petals) do
-					if not touchedMarks[k] then
-						if (not opts.ignorefield or getFieldAt(k.Position)) and (k.Name ~= true or k.ZoneName ~= currentFieldName) then
-							if k.Name == true or not (not opts.ignorefield and getFieldAt(k.Position) == currentField) then
-								continue
-							end
-						end
-
-						if not opts.avoid or not isPathClear(k.Position, opts.avoid) then
-							petalDistance = distanceTo(k.Position, true)
-
-							if not bestTarget or petalDistance < bestTarget.d then
-								bestTarget = { d = petalDistance, v = k }
-							end
-						end
-					end
-				end
-
-				if bestTarget then
-					return "Petal", bestTarget.v
-				end
-			end
+			local petal = tokenSys.pickPetal(opts)
+			if petal then return "Petal", petal end
 
 			if not (not autofarm.farmdupedtokens and not opts.dupedtokensquest) then
 				for k, dupedtoken in pairs(tracked.dupedtokens) do
@@ -50995,6 +50986,10 @@ do
 		end
 
 		collectTarget = function(options)
+		if not options.loot and not options.rbc and not options.nowait then
+			local petal = tokenSys.pickPetal(options)
+			if petal then return tokenSys.collectPetal(petal) end
+		end
             local bomb = tokenSys.helperBomb(options)
             if bomb then return collectObject(bomb, "fuzzbombs", 2, nil, true, nil, nil, nil, options) end
             local link = tokenSys.urgentLink(options)
@@ -51075,7 +51070,7 @@ do
 			end
 
 			if targetKind == "Petal" then
-				return collectObject(targetObject, "petals", 6, nil, nil, nil, nil, nil, options)
+			return tokenSys.collectPetal(targetObject)
 			end
 
 			if targetKind == "Cloud" then
