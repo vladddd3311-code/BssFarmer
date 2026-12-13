@@ -49,6 +49,7 @@ end
 
 local cfg = {
 	creative = { functions = "[]" },
+	hotbar = {enabled = false, slots = "[]"},
 	language = "English",
 	vars = {
 		walkspeedenabled = false,
@@ -1209,6 +1210,7 @@ end
 
 state.modeSwitches = {}
 state.creativeControls = {}
+state.hotbarControls = {}
 state.creativeSliders = {}
 state.encodeSettings = function()
     if not state.onlyFarm then return HttpService:JSONEncode(cfg) end
@@ -3367,6 +3369,7 @@ do
 				if configSource == "autofarm" and folderName == "Farm Settings" and text ~= "Track Precise" then
 					state.creativeControls[text] = {api=switchApi, get=function() return isOn end}
 				end
+				table.insert(state.hotbarControls, {name=tabName.." / "..folderName.." / "..text, title=text, api=switchApi, get=function() return isOn end})
 				indexControl(text, clone5, title2)
 
 				if restricted then
@@ -68569,6 +68572,81 @@ Are you sure you want to enable it?]])
 				end
 				detectedFolder.Toggle(true, true)
 			end
+do
+	local settings = controls.config.AddFolder("Hotbar")
+	local order, lookup = {"None"}, {}
+	for _,entry in ipairs(state.hotbarControls) do
+		order[#order+1]=entry.name
+		lookup[entry.name]=entry
+	end
+	table.sort(order,function(a,b) if a=="None" then return true elseif b=="None" then return false end return a<b end)
+	local ok, selected=pcall(HttpService.JSONDecode,HttpService,cfg.hotbar.slots)
+	if not ok or type(selected)~="table" then selected={} end
+	local bar=Instance.new("Frame")
+	bar.Name="CustomHotbar"
+	bar.AnchorPoint=Vector2.new(0.5,1)
+	bar.Position=UDim2.new(0.5,0,1,-12)
+	bar.Size=UDim2.new(0.72,0,0,38)
+	bar.BackgroundColor3=Color3.fromRGB(15,23,37)
+	bar.BackgroundTransparency=0.16
+	bar.BorderSizePixel=0
+	bar.Parent=ScreenGui
+	Instance.new("UICorner",bar).CornerRadius=UDim.new(0,8)
+	local layout=Instance.new("UIListLayout",bar)
+	layout.FillDirection=Enum.FillDirection.Horizontal
+	layout.HorizontalAlignment=Enum.HorizontalAlignment.Center
+	layout.VerticalAlignment=Enum.VerticalAlignment.Center
+	layout.Padding=UDim.new(0,3)
+	local buttons={}
+	local function refresh()
+		local count=0
+		for i=1,10 do if lookup[selected[i]] then count+=1 end end
+		bar.Visible=cfg.hotbar.enabled and count>0
+		for i=1,10 do
+			local b=buttons[i]
+			local entry=lookup[selected[i]]
+			b.Visible=entry~=nil
+			if entry then
+				b.Size=UDim2.new(1/math.max(count,1),-4,1,-8)
+				b.Text=ui.tr(entry.title)
+				b.BackgroundColor3=entry.get() and Color3.fromRGB(51,130,104) or Color3.fromRGB(38,51,71)
+			end
+		end
+	end
+	for i=1,10 do
+		local b=Instance.new("TextButton")
+		b.Name="Slot"..i
+		b.TextColor3=Color3.fromRGB(230,245,255)
+		b.Font=Enum.Font.GothamBold
+		b.TextSize=11
+		b.TextWrapped=true
+		b.TextTruncate=Enum.TextTruncate.AtEnd
+		b.BorderSizePixel=0
+		b.Parent=bar
+		Instance.new("UICorner",b).CornerRadius=UDim.new(0,6)
+		buttons[i]=b
+		b.Activated:Connect(function()
+			local entry=lookup[selected[i]]
+			if entry then entry.api.Set(not entry.get()); refresh() end
+		end)
+	end
+	settings.AddSwitch("Show Hotbar",function() refresh() end,"hotbar","enabled")
+	for i=1,10 do
+		local dropdown=settings.AddDropdown("Slot "..i,order,false,function(value)
+			selected[i]=value~="None" and value or false
+			cfg.hotbar.slots=HttpService:JSONEncode(selected)
+			saveConfig()
+			refresh()
+		end)
+		dropdown.SetValue(lookup[selected[i]] and selected[i] or "None")
+	end
+	settings.AddLabel("Choose up to 10 switches. Tap the bar to toggle them.")
+	settings.Toggle(true)
+	refresh()
+	threads:Add("hotbarRefresh",function()
+		while task.wait(0.5) do refresh() end
+	end)
+end
 do
 	local library = controls.creative.AddFolder("My functions")
 	local builder = controls.creative.AddFolder("Conditions")
