@@ -1454,8 +1454,60 @@ end
 
 local ui = {}
 local uiParts = {}
+function ui.editNumber(box, low, high, apply)
+	box.ClearTextOnFocus = false
+	box.ZIndex = box.Parent.Button.ZIndex + 2
+	box.Active = true
+	local before, cancel
+	box.Focused:Connect(function()
+		before, cancel = box.Text, false
+		box.BackgroundColor3 = Color3.fromRGB(40,68,100)
+		box.BackgroundTransparency = 0.1
+		task.defer(function()
+			if box:IsFocused() then
+				box.CursorPosition = #box.Text + 1
+				box.SelectionStart = 1
+			end
+		end)
+	end)
+	box.InputBegan:Connect(function(input)
+		if input.KeyCode == Enum.KeyCode.Escape and box:IsFocused() then
+			cancel = true
+			box:ReleaseFocus(false)
+		end
+	end)
+	box.FocusLost:Connect(function(_, input)
+		box.BackgroundTransparency = 1
+		local raw = box.Text:match("^%s*(.-)%s*$"):gsub(",", ".")
+		local n = raw:match("^[+-]?%d*%.?%d+$") and tonumber(raw)
+		if cancel or (input and input.KeyCode == Enum.KeyCode.Escape) or not n or math.abs(n)==math.huge then
+			box.Text = before
+			return
+		end
+		if box.Text ~= before then apply(math.clamp(n, low, high)) end
+	end)
+end
+function ui.modalNumber(input, row, low, high, step)
+	local width = math.max(1, row.AbsoluteSize.X)
+	local raw = type(input) == "number" and input or low + math.clamp((input.Position.X-row.AbsolutePosition.X)/width,0,1)*(high-low)
+	local n = math.clamp(math.round(math.floor(raw / step + 1e-7)*step*100)/100,low,high)
+	local ratio = (n-low)/math.max(1e-9,high-low)
+	TweenService:Create(row.Indicator,TweenInfo.new(0.08),{Size=UDim2.new(ratio,0,0,3)}):Play()
+	return n
+end
 do
 	local ru = {
+		["Triggers"]="Запуск",
+		["Match / exit"]="Вход / выход",
+		["Delay (seconds)"]="Задержка (с)",
+		["Cooldown (seconds)"]="Перерыв (с)",
+		["Max runs (0 = unlimited)"]="Лимит запусков (0 — без лимита)",
+		["Run count"]="Число запусков",
+		["Reset counter"]="Сбросить счётчик",
+		["Numeric checks"]="Числовые условия",
+		["Metric"]="Показатель",
+		["Compare"]="Сравнение",
+		["Add If block"]="Добавить блок If",
 		["Language"]="Язык",
 		["Home"]="Главная",
 		["Farming"]="Фарм",
@@ -2119,7 +2171,7 @@ do
 		TextLabel3.Position = UDim2.new(0.5, 0, 0.5, -10)
 		TextLabel3.Size = UDim2.new(0, 0, 0, 20)
 		TextLabel3.Parent = Frame8
-		local TextLabel4 = Instance.new("TextLabel")
+		local TextLabel4 = Instance.new("TextBox")
 		TextLabel4.Name = "Value"
 		TextLabel4.BackgroundTransparency = 1
 		TextLabel4.Font = Enum.Font.GothamBold
@@ -3857,8 +3909,8 @@ do
 
 				sliderApi.Set = function(newValue)
 					local clampedValue = math.clamp(tonumber(newValue) or 0, minValue, maxValue)
-					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new((clampedValue - minValue) / (maxValue - minValue), 0, 0, 3) }):Play()
 					local text = decimal and math.round(clampedValue * 10) / 10 or math.floor(clampedValue)
+					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new((text - minValue) / (maxValue - minValue), 0, 0, 3) }):Play()
 					value.Text = text
 					configTable[configKey] = text
 					saveConfig()
@@ -3869,7 +3921,7 @@ do
 						callback(lastValue)
 					end
 				end
-
+				ui.editNumber(value, minValue, maxValue, sliderApi.Set)
 				sliderApi.SetVisible = function(visible2)
 					clone5.Visible = visible2
 				end
@@ -4339,15 +4391,15 @@ do
 				local sliderMax = itemInfo[3]
 
 				local function v79(v80)
-					local v81 = math.clamp(v80.Position.X - clone3.AbsolutePosition.X, 0, clone3.AbsoluteSize.X)
-					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(0, v81, 0, 20) }):Play()
-					local text2
+					local text2 = ui.modalNumber(v80, clone3, sliderMin, sliderMax, sliderMin < 1 and 0.01 or 1)
 
-					if not (itemInfo[2] < 1) then
-						text2 = math.floor(sliderMin + v81 / clone3.AbsoluteSize.X * (sliderMax - sliderMin))
-					else
-						text2 = math.floor((sliderMin + v81 / clone3.AbsoluteSize.X * (sliderMax - sliderMin)) * 100) / 100
-					end
+
+
+
+
+
+
+
 
 					value.Text = text2
 
@@ -4361,6 +4413,7 @@ do
 					saveConfig()
 				end
 
+				ui.editNumber(value, sliderMin, sliderMax, v79)
 				button.MouseButton1Down:Connect(function(n)
 					if not dragState then
 						dragState = {}
@@ -4389,9 +4442,9 @@ do
 				title2.Position = UDim2.new(0, 0, 0.5, -10)
 
 				local function v77(v78)
-					local v79 = math.clamp(v78.Position.X - clone3.AbsolutePosition.X, 0, clone3.AbsoluteSize.X)
-					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(0, v79, 0, 20) }):Play()
-					local text2 = math.floor(0 + v79 / clone3.AbsoluteSize.X * 5) or 0
+					local text2 = ui.modalNumber(v78, clone3, 0, 5, 1)
+
+
 					value.Text = text2
 
 					if not itemConfig then
@@ -4404,6 +4457,7 @@ do
 					saveConfig()
 				end
 
+				ui.editNumber(value, 0, 5, v77)
 				button.MouseButton1Down:Connect(function(n)
 					if not dragState then
 						dragState = {}
@@ -4454,9 +4508,9 @@ do
 				title2.Position = UDim2.new(0, 0, 0.5, -10)
 
 				local function v78(v79)
-					local v80 = math.clamp(v79.Position.X - clone3.AbsolutePosition.X, 0, clone3.AbsoluteSize.X)
-					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(0, v80, 0, 20) }):Play()
-					local text2 = math.floor(1 + v80 / clone3.AbsoluteSize.X * 4) or 0
+					local text2 = ui.modalNumber(v79, clone3, 1, 5, 1)
+
+
 					value.Text = text2
 
 					if not itemConfig then
@@ -4469,6 +4523,7 @@ do
 					saveConfig()
 				end
 
+				ui.editNumber(value, 1, 5, v78)
 				button.MouseButton1Down:Connect(function(n)
 					if not dragState then
 						dragState = {}
@@ -4521,9 +4576,9 @@ do
 				title2.Position = UDim2.new(0, 0, 0.5, -10)
 
 				local function v77(v78)
-					local v79 = math.clamp(v78.Position.X - clone3.AbsolutePosition.X, 0, clone3.AbsoluteSize.X)
-					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(0, v79, 0, 20) }):Play()
-					local text2 = math.floor(1 + v79 / clone3.AbsoluteSize.X * 59) or 0
+					local text2 = ui.modalNumber(v78, clone3, 1, 60, 1)
+
+
 					value.Text = text2
 
 					if not itemConfig and itemName == "Stinger" then
@@ -4539,6 +4594,7 @@ do
 					saveConfig()
 				end
 
+				ui.editNumber(value, 1, 60, v77)
 				button.MouseButton1Down:Connect(function(n)
 					if not dragState then
 						dragState = {}
@@ -4760,9 +4816,9 @@ do
 					title2.Position = UDim2.new(0, 0, 0.5, -10)
 
 					local function v77(v78)
-						local v79 = math.clamp(v78.Position.X - clone3.AbsolutePosition.X, 0, clone3.AbsoluteSize.X)
-						TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(0, v79, 0, 20) }):Play()
-						local text2 = math.floor(1 + v79 / clone3.AbsoluteSize.X * 59) or 0
+						local text2 = ui.modalNumber(v78, clone3, 1, 60, 1)
+
+
 						value.Text = text2
 
 						if not itemConfig and itemName == "Stinger" then
@@ -4778,6 +4834,7 @@ do
 						saveConfig()
 					end
 
+					ui.editNumber(value, 1, 60, v77)
 					button.MouseButton1Down:Connect(function(n)
 						if not dragState then
 							dragState = {}
@@ -4991,9 +5048,9 @@ do
 				title2.Position = UDim2.new(0, 0, 0.5, -10)
 
 				local function v78(v79)
-					local v80 = math.clamp(v79.Position.X - clone3.AbsolutePosition.X, 0, clone3.AbsoluteSize.X)
-					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(0, v80, 0, 20) }):Play()
-					local text2 = math.floor(1 + v80 / clone3.AbsoluteSize.X * 99) or 0
+					local text2 = ui.modalNumber(v79, clone3, 1, 100, 1)
+
+
 					value.Text = text2
 
 					if not itemConfig then
@@ -5006,6 +5063,7 @@ do
 					saveConfig()
 				end
 
+				ui.editNumber(value, 1, 100, v78)
 				button.MouseButton1Down:Connect(function(n)
 					if not dragState then
 						dragState = {}
@@ -5260,9 +5318,9 @@ do
 				title2.Position = UDim2.new(0, 0, 0.5, -10)
 
 				local function v91(v92)
-					local v93 = math.clamp(v92.Position.X - clone3.AbsolutePosition.X, 0, clone3.AbsoluteSize.X)
-					TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(0, v93, 0, 20) }):Play()
-					local text3 = math.floor(math.floor((minValue + v93 / clone3.AbsoluteSize.X * (maxValue - minValue)) / stepSize) * stepSize * 100) / 100
+					local text3 = ui.modalNumber(v92, clone3, minValue, maxValue, stepSize)
+
+
 					value.Text = text3
 
 					if not statEntry then
@@ -5275,6 +5333,7 @@ do
 					saveConfig()
 				end
 
+				ui.editNumber(value, minValue, maxValue, v91)
 				button.MouseButton1Down:Connect(function(n)
 					if not dragState then
 						dragState = {}
@@ -68446,6 +68505,14 @@ do
 	for _, star in ipairs({"Pop Star","Scorching Star","Gummy Star"}) do
 		tests[star]=function() return buffs[star.." Aura"] end
 	end
+	local metrics={
+		["Bag %"]=function() local stats=localPlayer.CoreStats; return stats.Pollen.Value*100/math.max(1,stats.Capacity.Value) end,
+		["Health %"]=function() local h=getHumanoid(); return h and h.Health*100/math.max(1,h.MaxHealth) or 0 end,
+		["Walk speed"]=function() local h=getHumanoid(); return h and h.WalkSpeed or 0 end,
+		["Precision"]=function() return tonumber(buffs.Precision and buffs.Precision.Text.Text:match("%d+") or "0") or 0 end,
+		["Petals"]=function() local n=0; for _ in pairs(tracked.petals) do n+=1 end; return n end,
+		["Blooms"]=function() local n=0; for _ in pairs(tracked.blooms) do n+=1 end; return n end,
+	}
 	local function matches(test)
 		local invert = test:sub(1,4) == "Not "
 		local key = invert and test:sub(5) or test
@@ -68454,8 +68521,13 @@ do
 		local yes
 				local var,op,value=key:match("^Var ([%a_][%w_]*)%s*([<>=~]+)%s*([%d%.%-]+)$")
 		local switch=key:match("^Enabled (.+)$")
-		if var then
+		local metric,comparison,thresholdValue=key:match("^Metric (.-) ([<>=~]+) ([%d%.%-]+)$")
+		if metric or var then
 			local a,b=vars[var] or 0,tonumber(value)
+			if metric then
+				assert(metrics[metric],"Unknown metric")
+				a,b,op=metrics[metric](),tonumber(thresholdValue),comparison
+			end
 			assert(b,"Invalid variable value")
 			local result={["=="]=a==b,["~="]=a~=b,[">"]=a>b,["<"]=a<b,[">="]=a>=b,["<="]=a<=b}
 			assert(result[op]~=nil,"Unknown comparison")
@@ -68584,9 +68656,19 @@ do
 		if paused or jobs[r.name] then return end
 		local status = runtime[r] or {}
 		runtime[r] = status
-		if not ready(r) then status.active = false; return end
+		local met=ready(r)
+		if met then status.seen=true end
+		if r.onExit then met=status.seen and not met end
+		if not met then status.active=false; status.since=nil; return end
+		status.since=status.since or now
+		if now-status.since < (tonumber(r.delay) or 0) then return end
+		local limit=tonumber(r.limit) or 0
+		if limit>0 and (status.count or 0)>=limit then return end
+		if now<(status.cooldownUntil or 0) then return end
 		if status.active and (r.interval == 0 or now < status.nextTime) then return end
 		status.active, status.nextTime = true, now + r.interval
+		status.count=(status.count or 0)+1
+		status.cooldownUntil=now+(tonumber(r.cooldown) or 0)
 		execute(r,false)
 	end
 	local function persist()
@@ -68620,8 +68702,9 @@ do
 	local function notify(s) ui.Notify("Creative",tostring(s)) end
 	local status = label(library,"")
 	local nameBox = input(library,"Function name")
-	local testSummary, stepSummary, timerBox
+	local testSummary, stepSummary, timerBox, delayBox, limitBox, cooldownBox, modeLabel
 	local function draw()
+		if modeLabel then modeLabel.Text=draft.onExit and "ON EXIT" or "ON MATCH" end
 		status.Text = (paused and "PAUSED • " or "")..(index == 0 and "New" or index.." / "..#items).."   •   "..(draft.enabled and "ON" or "OFF")..(dirty and "   •   Unsaved" or "")
 		testSummary.Text = (draft.any and "ANY" or "ALL").."\n"..(#draft.tests>0 and table.concat(draft.tests,"\n") or "Always")
 		local lines={}
@@ -68633,6 +68716,7 @@ do
 		index=i
 		draft=i==0 and fresh() or table.clone(items[i])
 		draft.tests, draft.steps = table.clone(draft.tests),table.clone(draft.steps)
+		delayBox.Text,limitBox.Text,cooldownBox.Text=tostring(draft.delay or 0),tostring(draft.limit or 0),tostring(draft.cooldown or 0)
 		nameBox.Text, timerBox.Text = draft.name,tostring(draft.interval)
 		dirty=false
 		draw()
@@ -68654,6 +68738,11 @@ do
 		if draft.name=="" or #draft.name>90 then notify("Enter a short name"); return end
 		if not seconds or seconds<0 or seconds>3600 then notify("Repeat: 0 to 3600 seconds"); return end
 		draft.interval=math.floor(seconds)
+		for key,box in pairs({delay=delayBox,limit=limitBox,cooldown=cooldownBox}) do
+			local n=tonumber(box.Text)
+			if not n or n<0 or n>3600 or n%1~=0 then notify(key..": 0–3600"); return end
+			draft[key]=n
+		end
 		if not valid(draft) then notify("Add an action first"); return end
 		local passed,reason=pcall(execute,draft,true)
 		if not passed then notify(reason); return end
@@ -68821,6 +68910,43 @@ do
 		draft.steps=steps; edit()
 	end)
 	editor.Toggle(true)
+	local schedule=controls.creative.AddFolder("Triggers")
+	modeLabel=label(schedule,"ON MATCH")
+	button(schedule,"Match / exit",function() draft.onExit=not draft.onExit; edit() end)
+	label(schedule,"Delay (seconds)")
+	delayBox=input(schedule,"0")
+	label(schedule,"Cooldown (seconds)")
+	cooldownBox=input(schedule,"0")
+	label(schedule,"Max runs (0 = unlimited)")
+	limitBox=input(schedule,"0")
+	for _,box in ipairs({delayBox,cooldownBox,limitBox}) do box:GetPropertyChangedSignal("Text"):Connect(edit) end
+	button(schedule,"Run count",function()
+		local r=items[index]
+		notify(tostring(r and runtime[r] and runtime[r].count or 0))
+	end)
+	button(schedule,"Reset counter",function() if items[index] then runtime[items[index]]=nil end end)
+	schedule.Toggle(true)
+	local compare=controls.creative.AddFolder("Numeric checks")
+	local metric,op="Bag %",">="
+	local metricNames={}
+	for k in pairs(metrics) do table.insert(metricNames,k) end
+	table.sort(metricNames)
+	local amount=input(compare,"90")
+	amount.Text="90"
+	local summary=label(compare,"Bag % >= 90")
+	local function expressionText() return metric.." "..op.." "..amount.Text:gsub(",",".") end
+	local function redraw() summary.Text=expressionText() end
+	amount:GetPropertyChangedSignal("Text"):Connect(redraw)
+	compare.AddDropdown("Metric",metricNames,false,function(v) metric=v; redraw() end)
+	compare.AddDropdown("Compare",{">=",">","==","~=","<","<="},false,function(v) op=v; redraw() end)
+	local function addMetric(branch)
+		local test="Metric "..expressionText()
+		if not pcall(matches,test) then notify("Check the number"); return end
+		if branch then step("If: "..test) else append(draft.tests,test) end
+	end
+	button(compare,"Add condition",function() addMetric(false) end)
+	button(compare,"Add If block",function() addMetric(true) end)
+	compare.Toggle(true)
 	selectRule(#items>0 and 1 or 0)
 	library.Toggle(true); builder.Toggle(true); actions.Toggle(true)
 	threads:Add("creativeRules",function()
