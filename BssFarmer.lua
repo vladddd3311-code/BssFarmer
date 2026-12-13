@@ -64497,7 +64497,6 @@ do
                     state.switchingMode = false
                 end)
                 mods.Toggle(true, true)
-		local starsPanel = farming.AddFolder("Stars & Precision")
                 local farmFolder = farming.AddFolder("Farm Settings")
 				local convertFolder = farming.AddFolder("Convert Settings")
 				local guidingStarFolder = farming.AddFolder("Guiding Star Settings")
@@ -64596,6 +64595,85 @@ do
 
 				Farming.Toggle(true)
 				controls.Farming = Farming
+	farmFolder.AddSwitch("Pop Star Speed", nil, "autofarm", "speedpop")
+	farmFolder.AddSwitch("Scorching Star Speed", nil, "autofarm", "speedscorch")
+	farmFolder.AddSwitch("Gummy Star Speed", nil, "autofarm", "speedgummy")
+	farmFolder.AddSlider("Star Walk Speed", nil, 30, 150, "autofarm", "starspeed", { Left = true })
+	do
+		local owner, previous, applied
+		local function restore()
+			if owner and owner.Parent and owner.WalkSpeed == applied then
+				owner.WalkSpeed = previous
+			end
+			owner, previous, applied = nil, nil, nil
+		end
+		local function updateStarSpeed(humanoid)
+			local settings = cfg.autofarm
+			local active = (settings.speedpop and buffs["Pop Star Aura"])
+				or (settings.speedscorch and buffs["Scorching Star Aura"])
+				or (settings.speedgummy and buffs["Gummy Star Aura"])
+			if owner and (not active or owner ~= humanoid or owner.WalkSpeed ~= applied) then
+				restore()
+			end
+			if not active or not humanoid or humanoid.Health <= 0 then return end
+			local target = math.clamp(tonumber(settings.starspeed) or 65, 30, 150)
+			if owner and target ~= applied then restore() end
+			if humanoid.WalkSpeed < target then
+				owner, previous, applied = humanoid, humanoid.WalkSpeed, target
+				humanoid.WalkSpeed = target
+			end
+		end
+		tokenSys.restoreStarSpeed = restore
+		threads:Add("starWalkSpeed", function()
+			while task.wait(0.1) do
+				if owner or cfg.autofarm.speedpop or cfg.autofarm.speedscorch or cfg.autofarm.speedgummy then
+					local character = localPlayer.Character
+					updateStarSpeed(character and character:FindFirstChildOfClass("Humanoid"))
+				end
+			end
+		end)
+	end
+				farmFolder.AddSwitch("Farm Precise", function(n)
+					watchStations(n)
+				end, "autofarm", "farmprecise")
+
+				farmFolder.AddSwitch("Farm Precise Mark", function(n)
+					watchStations(n)
+				end, "autofarm", "farmprecisemark")
+	farmFolder.AddSwitch("Mark Only at 10x", nil, "autofarm", "markat10x", { Tooltip = "Wait for x10 Precision before taking purple Precise Marks." })
+				farmFolder.AddSwitch("Track Precise", function(n)
+					if n then
+						local n, q = pcall(function()
+							local P = require(ReplicatedStorage.LocalFX).ClientRun
+
+							if not isfunctionhooked(P) then
+								local u
+
+								u = hookfunction(P, newcclosure(function(...)
+									local O = { ... }
+									local o, Z = O[1], O[2]
+									if not o or not Z or not tracked or tokenFilter:LocalFX(o, Z) then
+										return u(...)
+									end
+								end))
+
+								tokenFilter.list[P] = true
+								state.precise = true
+							end
+						end)
+
+						if not n then
+							ui.Notify("Track Precise", "Failed to hook function:\n" .. tostring(q))
+						end
+					end
+				end, "autofarm", "trackprecise", {
+					Hook = true,
+					Tooltip = [[This will detect which targets are from
+which bees and get all 3 targets if
+2 were hit by mistake while getting mark]],
+				})
+
+				farmFolder.AddSlider("Minimum Time Left To Farm Precise (secs)", nil, 0, 60, "autofarm", "precisemin", { Left = true })
 				farmFolder.AddSwitch("Auto Pop Star", nil, "autofarm", "autopopstar")
 				local timingSwitch
 				timingSwitch = farmFolder.AddSwitch("Token Timing (Experimental)", function(enabled)
@@ -64663,87 +64741,6 @@ do
 
 				farmFolder.AddSwitch("Farm Meteor Showers", nil, "autofarm", "farmmeteorshowers")
 
-	starsPanel.AddSwitch("Pop Star Speed", nil, "autofarm", "speedpop")
-	starsPanel.AddSwitch("Scorching Star Speed", nil, "autofarm", "speedscorch")
-	starsPanel.AddSwitch("Gummy Star Speed", nil, "autofarm", "speedgummy")
-	starsPanel.AddSlider("Star Walk Speed", nil, 30, 150, "autofarm", "starspeed", { Left = true })
-	do
-		local owner, previous, applied
-		local function restore()
-			if owner and owner.Parent and owner.WalkSpeed == applied then
-				owner.WalkSpeed = previous
-			end
-			owner, previous, applied = nil, nil, nil
-		end
-		local function updateStarSpeed(humanoid)
-			local settings = cfg.autofarm
-			local active = (settings.speedpop and buffs["Pop Star Aura"])
-				or (settings.speedscorch and buffs["Scorching Star Aura"])
-				or (settings.speedgummy and buffs["Gummy Star Aura"])
-			if owner and (not active or owner ~= humanoid or owner.WalkSpeed ~= applied) then
-				restore()
-			end
-			if not active or not humanoid or humanoid.Health <= 0 then return end
-			local target = math.clamp(tonumber(settings.starspeed) or 65, 30, 150)
-			if owner and target ~= applied then restore() end
-			if humanoid.WalkSpeed < target then
-				owner, previous, applied = humanoid, humanoid.WalkSpeed, target
-				humanoid.WalkSpeed = target
-			end
-		end
-		tokenSys.restoreStarSpeed = restore
-		threads:Add("starWalkSpeed", function()
-			while task.wait(0.1) do
-				if owner or cfg.autofarm.speedpop or cfg.autofarm.speedscorch or cfg.autofarm.speedgummy then
-					local character = localPlayer.Character
-					updateStarSpeed(character and character:FindFirstChildOfClass("Humanoid"))
-				end
-			end
-		end)
-	end
-				starsPanel.AddSwitch("Farm Precise", function(n)
-					watchStations(n)
-				end, "autofarm", "farmprecise")
-
-				starsPanel.AddSwitch("Farm Precise Mark", function(n)
-					watchStations(n)
-				end, "autofarm", "farmprecisemark")
-	starsPanel.AddSwitch("Mark Only at 10x", nil, "autofarm", "markat10x", { Tooltip = "Wait for x10 Precision before taking purple Precise Marks." })
-				starsPanel.AddSwitch("Track Precise", function(n)
-					if n then
-						local n, q = pcall(function()
-							local P = require(ReplicatedStorage.LocalFX).ClientRun
-
-							if not isfunctionhooked(P) then
-								local u
-
-								u = hookfunction(P, newcclosure(function(...)
-									local O = { ... }
-									local o, Z = O[1], O[2]
-									if not o or not Z or not tracked or tokenFilter:LocalFX(o, Z) then
-										return u(...)
-									end
-								end))
-
-								tokenFilter.list[P] = true
-								state.precise = true
-							end
-						end)
-
-						if not n then
-							ui.Notify("Track Precise", "Failed to hook function:\n" .. tostring(q))
-						end
-					end
-				end, "autofarm", "trackprecise", {
-					Hook = true,
-					Tooltip = [[This will detect which targets are from
-which bees and get all 3 targets if
-2 were hit by mistake while getting mark]],
-				})
-
-				starsPanel.AddSlider("Minimum Time Left To Farm Precise (secs)", nil, 0, 60, "autofarm", "precisemin", { Left = true })
-		starsPanel.Toggle(true)
-		ui.Notify("BssFarmer", "Farming > Stars & Precision")
 				farmFolder.AddSwitch("Farm Puppy Ball", function(n)
 					if n and not connections:Get("puppyball") then
 						connections:Add("puppyball", workspace.ChildAdded:Connect(function(H)
