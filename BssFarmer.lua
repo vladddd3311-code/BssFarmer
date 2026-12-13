@@ -5583,7 +5583,6 @@ do
 	controls = {
 		home = ui.AddTab("Home", "rbxassetid://10723415903", nil, false),
 		farming = ui.AddTab("Farming", "rbxassetid://10723407389", true, true),
-		creative = ui.AddTab("Creative", "rbxassetid://10723415903", true),
 		combat = ui.AddTab("Combat", "rbxassetid://10734975692", true),
 		quests = ui.AddTab("Quests", "rbxassetid://10709781824", true),
 		planters = ui.AddTab("Planters", "rbxassetid://10747362748", true),
@@ -5595,6 +5594,7 @@ do
 		config = ui.AddTab("Config", "rbxassetid://10734950309", true),
 		theme = ui.AddTab("Theme", "rbxassetid://10734950309", true),
 		debug = ui.AddTab("Debug", "rbxassetid://10709782845", true),
+		creative = ui.AddTab("Creative", "rbxassetid://10723415903", true),
 	}
 
 	currentField = nil
