@@ -1193,9 +1193,26 @@ mergeTable = function(target, source)
 	end
 end
 
+state.modeSwitches = {}
+state.encodeSettings = function()
+    if not state.onlyFarm then return HttpService:JSONEncode(cfg) end
+    local original = {}
+    for _, item in ipairs(state.modeSwitches) do
+        if item.config and item.key then
+            table.insert(original, {item, item.config[item.key]})
+            item.config[item.key] = item.saved
+        end
+    end
+    local ok, result = pcall(function() return HttpService:JSONEncode(cfg) end)
+    for _, pair in ipairs(original) do pair[1].config[pair[1].key] = pair[2] end
+    if not ok then error(result) end
+    return result
+end
+
 local function saveConfig(cacheOnly)
+    if state.switchingMode and not cacheOnly then return end
 	if not cacheOnly then
-		writefile("atlas/bss-current.json", HttpService:JSONEncode(cfg))
+		writefile("atlas/bss-current.json", state.encodeSettings())
 	else
 		writefile("atlascache-" .. localPlayer.Name .. ".json", HttpService:JSONEncode(cache))
 	end
@@ -2853,6 +2870,7 @@ do
 
 			folderApi.AddSwitch = function(text, callback, configSource, configKey, options)
 				local switchApi = {}
+                local restricted = tabName ~= "Farming" and tabName ~= "Config" and tabName ~= "Debug"
 				local clone5 = uiParts.switch:Clone()
 				local switch = clone5.Switch
 				local title2 = switch.Title
@@ -2920,7 +2938,8 @@ do
 				end
 
 				switch.MouseButton1Click:Connect(function()
-					if not isOn and options and options.Tween and cfg.vars.movement == "Walk" then
+					if restricted and state.onlyFarm then ui.Notify("Only Farm", "Disable Only Farm to change this setting."); return end
+                    if not isOn and options and options.Tween and cfg.vars.movement == "Walk" then
 						ui.Notify(text, "Tween must be enabled in config tab")
 					elseif not isOn and options and options.Hook and (not isfunctionhooked or not restorefunction or not setthreadidentity or not getthreadidentity or getthreadidentity() < 8) then
 						ui.Notify(text, "Your exploit does not support hooking functions")
@@ -2949,6 +2968,7 @@ do
 				end)
 
 				switchApi.Set = function(newState)
+                    if restricted and state.onlyFarm and newState then return end
 					isOn = newState
 					switch.Text = isOn and utf8.char(10003) or ""
 
@@ -2976,7 +2996,10 @@ do
 
 				table.insert(fieldClones, { text, clone })
 
-				return switchApi
+				if restricted then
+                    table.insert(state.modeSwitches, {api = switchApi, config = configTable, key = configKey, get = function() return isOn end, title = text})
+                end
+                return switchApi
 			end
 
 			folderApi.AddTextBox = function(placeholderText, callback, text, skipInitialCallback, options)
@@ -6097,7 +6120,7 @@ do
 			tracked.bubbles[n] = true
 		elseif L == "Crosshair" and not state.precise and (cfg.autofarm.farmprecise or cfg.autofarm.farmprecisemark or cfg.convert.standInPrecise) then
 			tracked.precise[n] = true
-		elseif L == "DustBunnyInstance" and cfg.autofarm.farmfuzzbombs then
+		elseif L == "DustBunnyInstance" and (state.helperMode or cfg.autofarm.farmfuzzbombs) then
 			tracked.fuzzbombs[n] = true
 		elseif L == "Guiding Star" and cfg.autofarm.autoguidingstar then
 			tracked.guiding[n] = true
@@ -7996,7 +8019,23 @@ do
 	end
 
 	-- Walks straight at the token; stops when it is within 4 studs, gone, or the character is stuck
-	function tokenSys.urgentLink(opts)
+	function tokenSys.helperBomb(opts)
+        if not state.helperMode or not opts or opts.rbc or state.stop or state.fasttween then return end
+        local best, nearest = nil, math.huge
+        for obj in pairs(tracked.fuzzbombs) do
+            local plane = obj.Parent and obj:FindFirstChild("Plane")
+            if not plane then continue end
+            local pos = plane.Position
+            if not currentField or getFieldAt(pos) ~= currentField then continue end
+            if opts.avoid and isPathClear(pos, opts.avoid) then continue end
+            if opts.range and opts.origin and (opts.origin - pos).Magnitude > opts.range then continue end
+            local distance = distanceTo(pos, true)
+            if distance < nearest then best, nearest = plane, distance end
+        end
+        return best
+    end
+
+    function tokenSys.urgentLink(opts)
         if not opts or opts.rbc or opts.loot or state.fasttween or state.stop or not cfg.autofarm.enabled then return nil end
         local field = tokenSys.field[currentFieldName or "none"]
         if not opts.ignorefield and (not field or not next(field.tokenlink)) then return nil end
@@ -8028,7 +8067,8 @@ do
 				return
 			end
 
-			if entry.Icon ~= LINK_ICON then
+			if tokenSys.helperBomb(opts) then finishRun(); return true end
+            if entry.Icon ~= LINK_ICON then
                 local link = tokenSys.urgentLink(opts)
                 if link then
                     state.antiGlideTarget, state.antiGlideTargetUntil = nil, nil
@@ -50297,7 +50337,8 @@ do
 			end
 
 			while true do
-				if opts and not useTween then
+				if opts and not useTween and not (state.helperMode and trackedKey == "fuzzbombs") then
+                    if tokenSys.helperBomb(opts) then return true end
                     local link = tokenSys.urgentLink(opts)
                     if link then return tokenSys.collect(link, opts) end
                     if tokenSys.expiringSmiley(opts) then return true end
@@ -50820,6 +50861,7 @@ do
                 local nextMove = 0
                 while tracked and tracked[trackedKey][key] and os.clock() < deadline do
                     if state.stop or state.fasttween or getHumanoid().Health <= 0 then return end
+                    if tokenSys.helperBomb(opts) then return true end
                     local link = tokenSys.urgentLink(opts)
                     if link then return tokenSys.collect(link, opts) end
                     if trackedKey ~= "dupedsmiley" and tokenSys.expiringSmiley(opts) then return true end
@@ -50847,7 +50889,8 @@ do
 				if not RunService.Heartbeat:Wait() then
 					return
 				else
-					local link = tokenSys.urgentLink(opts)
+					if tokenSys.helperBomb(opts) then return true end
+                    local link = tokenSys.urgentLink(opts)
                     if link then return tokenSys.collect(link, opts) end
                     if os.clock() - now > 6 or not ((targetObject.Name == true or targetObject.Parent) and (targetObject.Name ~= true or tracked[trackedKey][targetObject.ID]) and (targetObject.Name == true or not (targetObject.Attachment.BillboardGuiBack.FrontCircle1.Rotation < 90))) then
 						break
@@ -50872,6 +50915,8 @@ do
 		end
 
 		collectTarget = function(options)
+            local bomb = tokenSys.helperBomb(options)
+            if bomb then return collectObject(bomb, "fuzzbombs", 2, nil, true, nil, nil, nil, options) end
             local link = tokenSys.urgentLink(options)
             if link then return tokenSys.collect(link, options) end
 			local smiley = prioritySmiley(options)
@@ -64135,7 +64180,7 @@ if not isfolder("atlas") then
 	makefolder("atlas")
 end
 
-writefile("atlas/default.json", HttpService:JSONEncode(cfg))
+writefile("atlas/default.json", state.encodeSettings())
 
 if isfile("atlas-" .. localPlayer.Name .. ".json") then
 	local lastConfigName = readfile("atlas-" .. localPlayer.Name .. ".json")
@@ -64261,7 +64306,35 @@ do
 			do
 				local farming = controls.farming
 				local Farming = farming.AddFolder("Farming")
-				local farmFolder = farming.AddFolder("Farm Settings")
+				local mods = farming.AddFolder("Mods")
+                mods.AddSwitch("Helper", function(on)
+                    state.helperMode = on
+                    if on then
+                        for _, obj in ipairs(workspace.Particles:GetChildren()) do
+                            if obj.Name == "DustBunnyInstance" then tracked.fuzzbombs[obj] = true end
+                        end
+                    end
+                end)
+                mods.AddSwitch("Only Farm", function(on)
+                    if state.switchingMode then return end
+                    state.switchingMode = true
+                    if on then
+                        for _, item in ipairs(state.modeSwitches) do
+                            item.saved = item.get()
+                        end
+                    end
+                    state.onlyFarm = on
+                    for _, item in ipairs(state.modeSwitches) do
+                        local desired = not on and item.saved == true
+                        if item.get() ~= desired then
+                            local ok, err = pcall(item.api.Set, desired)
+                            if not ok then logger.warn("Only Farm", item.title, tostring(err)) end
+                        end
+                    end
+                    state.switchingMode = false
+                end)
+                mods.Toggle(true, true)
+                local farmFolder = farming.AddFolder("Farm Settings")
 				local convertFolder = farming.AddFolder("Convert Settings")
 				local guidingStarFolder = farming.AddFolder("Guiding Star Settings")
 				local sproutFolder = farming.AddFolder("Sprout Settings", true)
@@ -66810,7 +66883,7 @@ more accurate dodging]],
                             create("Frame",{Position=UDim2.fromOffset(7,7),Size=UDim2.fromOffset(15,2),BackgroundColor3=Color3.fromRGB(235,241,255),BorderSizePixel=0},remove)
                             create("Frame",{Position=UDim2.fromOffset(12,5),Size=UDim2.fromOffset(5,2),BackgroundColor3=Color3.fromRGB(235,241,255),BorderSizePixel=0},remove)
                             load.MouseButton1Click:Connect(function() reloadWith(HttpService:JSONDecode(readfile("atlas/"..name..".json"))) end)
-                            overwrite.MouseButton1Click:Connect(function() writefile("atlas/"..name..".json",HttpService:JSONEncode(cfg)); TweenService:Create(overwrite,TweenInfo.new(0.25),{Rotation=overwrite.Rotation+180}):Play() end)
+                            overwrite.MouseButton1Click:Connect(function() writefile("atlas/"..name..".json",state.encodeSettings()); TweenService:Create(overwrite,TweenInfo.new(0.25),{Rotation=overwrite.Rotation+180}):Play() end)
                             remove.MouseButton1Click:Connect(function() delfile("atlas/"..name..".json"); render() end)
                         end
                         Settings.Refresh()
@@ -66819,7 +66892,7 @@ more accurate dodging]],
                     add.MouseButton1Click:Connect(function()
                         local name=input.Text:match("^%s*(.-)%s*$")
                         if name=="" or #name>50 or name:find('[%c/\\:*?"<>|]') or name=="default" or name=="bss-current" or isfile("atlas/"..name..".json") then input:CaptureFocus(); return end
-                        writefile("atlas/"..name..".json",HttpService:JSONEncode(cfg))
+                        writefile("atlas/"..name..".json",state.encodeSettings())
                         input.Text=""; render()
                     end)
                     importButton.MouseButton1Click:Connect(function()
