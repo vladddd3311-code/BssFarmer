@@ -103,6 +103,7 @@ local cfg = {
 		farmmeteorshowers = false,
 		farmprecise = true,
 		farmprecisemark = true,
+		markat10x = false,
 		trackprecise = false,
 		precisemin = 30,
 		farmpuppyball = true,
@@ -45499,6 +45500,12 @@ do
             return best
         end
 
+function tokenSys.waitForPrecision()
+	if not cfg.autofarm.markat10x then return false end
+	local precision = buffs.Precision
+	return not (precision and precision.Text and precision.Text.Text == "x10")
+end
+
 function tokenSys.pickPetal(opts)
 	if not (cfg.autofarm.farmblooms or cfg.autofarm.farmpetals or opts.petals) then return end
 	local best, shortest
@@ -46644,6 +46651,7 @@ end
 
 							if not (name == "Flint" or touchedMarks[k]) then
 								isPurpleMark = name == "Alder"
+								if isPurpleMark and tokenSys.waitForPrecision() then continue end
 								preciseKind = standInPrecise and "Precise Convert" or isPurpleMark and preciseMarkActive and not scorchingStarAura and "Precise Purple" or (not preciseMarkActive or scorchingStarAura) and "Precise"
 
 								if (not preciseKind or preciseKind == "Precise") and not isPurpleMark and not (not preciseMarkActive or scorchingStarAura) then
@@ -46669,6 +46677,7 @@ end
 						for k, preciseMark in pairs(tracked.precise2) do
 							preciseCount += 1
 
+							if preciseMark.Mark and tokenSys.waitForPrecision() then continue end
 							if not preciseMark.Touched and not touchedMarks[preciseMark] then
 								precise2Kind = standInPrecise and "Precise2Convert" or preciseMark.Mark and preciseMarkActive and not scorchingStarAura and "Precise2Purple" or (not preciseMarkActive or scorchingStarAura) and "Precise2"
 
@@ -47907,6 +47916,7 @@ end
 
 									if not (name == "Flint" or touchedMarks[k]) then
 										isPurpleMark = name == "Alder"
+										if isPurpleMark and tokenSys.waitForPrecision() then continue end
 										preciseKind = standInPrecise and "Precise Convert" or isPurpleMark and preciseMarkActive and not scorchingStarAura and "Precise Purple" or (not preciseMarkActive or scorchingStarAura) and "Precise"
 
 										if (not preciseKind or preciseKind == "Precise") and not isPurpleMark and not (not preciseMarkActive or scorchingStarAura) then
@@ -47932,6 +47942,7 @@ end
 								for k, preciseMark in pairs(tracked.precise2) do
 									preciseCount += 1
 
+									if preciseMark.Mark and tokenSys.waitForPrecision() then continue end
 									if not preciseMark.Touched and not touchedMarks[preciseMark] then
 										precise2Kind = standInPrecise and "Precise2Convert" or preciseMark.Mark and preciseMarkActive and not scorchingStarAura and "Precise2Purple" or (not preciseMarkActive or scorchingStarAura) and "Precise2"
 
@@ -49187,6 +49198,7 @@ end
 
 						if not (name == "Flint" or touchedMarks[k]) then
 							isPurpleMark = name == "Alder"
+							if isPurpleMark and tokenSys.waitForPrecision() then continue end
 							preciseKind = standInPrecise and "Precise Convert" or isPurpleMark and preciseMarkActive and not scorchingStarAura and "Precise Purple" or (not preciseMarkActive or scorchingStarAura) and "Precise"
 
 							if (not preciseKind or preciseKind == "Precise") and not isPurpleMark and not (not preciseMarkActive or scorchingStarAura) then
@@ -49212,6 +49224,7 @@ end
 					for k, preciseMark in pairs(tracked.precise2) do
 						preciseCount += 1
 
+						if preciseMark.Mark and tokenSys.waitForPrecision() then continue end
 						if not preciseMark.Touched and not touchedMarks[preciseMark] then
 							precise2Kind = standInPrecise and "Precise2Convert" or preciseMark.Mark and preciseMarkActive and not scorchingStarAura and "Precise2Purple" or (not preciseMarkActive or scorchingStarAura) and "Precise2"
 
@@ -50761,6 +50774,7 @@ end
 					for k in pairs(tracked.precise) do
 						totalCount += 1
 
+						if k.BrickColor.Name == "Alder" and tokenSys.waitForPrecision() then continue end
 						if not (k.BrickColor.Name == "Flint" or not (not touchedMarks[k] and not ((not options.ignorefield or getFieldAt(k.Position)) and not (not options.ignorefield and getFieldAt(k.Position) == currentField) or not (not options.avoid or not isPathClear(k.Position, options.avoid))))) then
 							matchCount += 1
 							local distance = distanceTo(k.Position, true)
@@ -50875,6 +50889,7 @@ end
 					for _, candidate in pairs(tracked.precise2) do
 						totalCount += 1
 
+						if candidate.Mark and tokenSys.waitForPrecision() then continue end
 						if not candidate.Touched and not touchedMarks[candidate] and not ((not options.ignorefield or getFieldAt(candidate.Position)) and not (not options.ignorefield and getFieldAt(candidate.Position) == currentField) or not (not options.avoid or not isPathClear(candidate.Position, options.avoid))) then
 							matchCount += 1
 							local distance = distanceTo(candidate.Position, true)
@@ -51114,6 +51129,17 @@ end
 		end
 
 		farmStep = function(options)
+		if tokenSys.waitForPrecision() and (next(tracked.precise) or next(tracked.precise2)) then
+			options = table.clone(options)
+			local avoid = options.avoid and table.clone(options.avoid) or {}
+			for part in pairs(tracked.precise) do
+				if part.BrickColor.Name == "Alder" then avoid[part] = 7 end
+			end
+			for _, mark in pairs(tracked.precise2) do
+				if mark.Mark and not mark.Touched then avoid[mark] = 7 end
+			end
+			if next(avoid) then options.avoid = avoid end
+		end
 			if not collectTarget(options) and not options.ignoreflower and (not nextMoveTime or nextMoveTime < os.clock()) then
 				local target = randomFieldPosition(options)
 
@@ -64594,7 +64620,7 @@ do
 				farmFolder.AddSwitch("Farm Precise Mark", function(n)
 					watchStations(n)
 				end, "autofarm", "farmprecisemark")
-
+		farmFolder.AddSwitch("Only Mark at 10x Precision", nil, "autofarm", "markat10x", { Tooltip = "Skip purple Precise Marks until Precision reaches x10. Regular targets stay enabled." })
 				farmFolder.AddSwitch("Track Precise", function(n)
 					if n then
 						local n, q = pcall(function()
