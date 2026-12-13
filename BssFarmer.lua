@@ -7882,7 +7882,25 @@ do
 	end
 
 	function tokenSys.nearestFestive(point)
-        local best, distance = nil, 25
+		local best, distance = nil, 25
+		local now = os.clock()
+		-- A visible token may predate the event listener or bypass the field index.
+		local collectibles = workspace:FindFirstChild("Collectibles")
+		if collectibles and now >= (tokenSys.nextFestiveScan or 0) then
+			tokenSys.nextFestiveScan = now + 0.25
+			for _, part in ipairs(collectibles:GetChildren()) do
+				if part:IsA("BasePart") and part.Transparency < 1 then
+					local d = (point - part.Position).Magnitude
+					if d <= distance then
+						local decal = part:FindFirstChild("FrontDecal")
+						if decal and decal:IsA("Decal") and decal.Texture:match("%d+") == "2652424740" then
+							best = {ID = part, LivePart = part, Position = part.Position, Icon = decal.Texture, End = now + 4}
+							distance = d
+						end
+					end
+				end
+			end
+		end
         for _, bucket in pairs(tokenSys.field) do
             for _, kind in ipairs({"token", "priotoken", "priotokenloot", "bufftoken", "treattoken"}) do
                 for _, entry in pairs(bucket[kind] or {}) do
@@ -8103,7 +8121,8 @@ do
 		local startClock = os.clock()
 		local reference = root.Position
 		local stuckTime = 0
-		local radiusSq = 16
+		local festive = opts and opts.festive
+		local radiusSq = festive and 2.25 or 16
 
 		local function finishRun()
             if not cfg.vars.antiglide or not cfg.autofarm.enabled or not state then return end
@@ -8122,16 +8141,22 @@ do
 				return
 			end
 
-			if tokenSys.helperBomb(opts) then finishRun(); return true end
-            if entry.Icon ~= LINK_ICON then
-                local link = tokenSys.urgentLink(opts)
-                if link then
-                    state.antiGlideTarget, state.antiGlideTargetUntil = nil, nil
-                    return tokenSys.collect(link, opts)
-                end
-            end
-            if entry.Icon ~= LINK_ICON and tokenSys.expiringSmiley(opts) then finishRun(); return true end
-            if not tokenSys.map[entry.ID] or os.clock() >= entry.End or os.clock() - startClock > 8 then
+			if not festive then
+				if tokenSys.helperBomb(opts) then finishRun(); return true end
+	            if entry.Icon ~= LINK_ICON then
+	                local link = tokenSys.urgentLink(opts)
+	                if link then
+	                    state.antiGlideTarget, state.antiGlideTargetUntil = nil, nil
+	                    return tokenSys.collect(link, opts)
+	                end
+	            end
+	            if entry.Icon ~= LINK_ICON and tokenSys.expiringSmiley(opts) then finishRun(); return true end
+			end
+			local missing = not tokenSys.map[entry.ID]
+			if festive and entry.LivePart then
+				missing = not entry.LivePart.Parent or entry.LivePart.Transparency >= 1
+			end
+			if missing or os.clock() >= entry.End or os.clock() - startClock > 8 then
                 finishRun()
 				return true
 			end
@@ -55288,16 +55313,18 @@ do
 					end
 
 					reportStatus(2)
+					if cfg.convert.festivegift and not state.fasttween then
+						local blessing = tokenSys.nearestFestive(localPlayer.SpawnPos.Value.Position)
+						if blessing then
+							tokenSys.collect(blessing, {loot = true, ignorefield = true, festive = true})
+							return
+						end
+					end
 					local activateResult = input:pressActivateButton()
 
 					if activateResult == "To Make Honey, Collect Pollen From Flower Fields" then
 						v124 = true
-					elseif activateResult == "Stop Making Honey" then
-						if cfg.convert.festivegift and not state.fasttween then
-                            local blessing = tokenSys.nearestFestive(localPlayer.SpawnPos.Value.Position)
-                            if blessing then tokenSys.collect(blessing, {loot = true, ignorefield = true}) end
-                        end
-                    else
+					elseif activateResult ~= "Stop Making Honey" then
                         secureCall(gameApi.Hives, localPlayer, state.hive.Platform.Value)
 						local now = os.clock()
 
