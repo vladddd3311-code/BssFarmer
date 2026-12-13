@@ -128,6 +128,10 @@ local cfg = {
 		badgebl = false,
 	},
 	autoquest = {
+		automask = false, autotool = false,
+		bluemask = "Diamond Mask", redmask = "Demon Mask", whitemask = "Gummy Mask",
+		bluetool = "Tide Popper", redtool = "Dark Scythe", whitetool = "Gummyballer",
+		oldmask = false,
 		enabled = false,
 		claim2 = false,
 		bestbluefield = false,
@@ -520,6 +524,7 @@ local cfg = {
 		},
 	},
 	puffshrooms = {
+		legendaryuse = false, mythicuse = false, materiallevel = 1, materiallist = {},
 		enabled = false,
 		blacklistedfields = false,
 		highlvlpriority = false,
@@ -51491,7 +51496,79 @@ end
 			return collectObject(targetObject, nil, nil, nil, nil, nil, nil, nil, options)
 		end
 
+		do
+			local samples = setmetatable({}, {__mode="k"})
+			local flat = Vector3.new(1,0,1)
+			local lastJump = -1
+			function state.cogRoute(options)
+				local root, h = getRootPart(), getHumanoid()
+				local pos, now = root.Position, os.clock()
+				local near = {}
+				local function scan(group)
+					for mob in pairs(group) do
+						local body = mob:FindFirstChild("Body")
+						if not body then continue end
+						local p = body.Position
+						local delta = (p-pos)*flat
+						if delta.Magnitude > 80 or math.abs(p.Y-pos.Y)>18 then continue end
+						local prev = samples[mob]
+						local speed = body.AssemblyLinearVelocity*flat
+						if prev and now-prev.time < 0.35 then
+							speed = prev.v
+							if now-prev.time >= 0.04 then
+								speed = (p-prev.p)*flat/(now-prev.time)
+							end
+						end
+						if speed.Magnitude > 70 then speed = speed.Unit*70 end
+						if not prev or now-prev.time >= 0.04 then samples[mob]={time=now,p=p,v=speed} end
+						options.avoid = options.avoid or {}
+						options.avoid[p] = 21
+						options.avoid[p+speed*0.35] = 18
+						table.insert(near, {d=delta, v=speed})
+					end
+				end
+				scan(tracked.cogs)
+				scan(tracked.goldcogs)
+				if #near == 0 then return end
+				local function clearance(step)
+					local best = math.huge
+					for _, m in ipairs(near) do
+						local rel = m.v*0.36-step
+						local t = math.clamp(-m.d:Dot(rel)/math.max(0.001,rel:Dot(rel)),0,1)
+						local gap = (m.d+rel*t).Magnitude
+						best = math.min(best, gap)
+					end
+					return best
+				end
+				local stride = math.clamp(h.WalkSpeed*0.36, 4, 24)
+				local forward = h.MoveDirection*flat*stride
+				if clearance(forward)>16 and clearance(Vector3.zero)>14 then return end
+				local initial = math.huge
+				for _, m in ipairs(near) do initial = math.min(initial, m.d.Magnitude) end
+				local goal, score, safe = nil, -math.huge, false
+				for i=1,24 do
+					local a = i*math.pi/12
+					local step = Vector3.new(math.cos(a),0,math.sin(a))*stride
+					if currentField and getFieldAt(pos+step) ~= currentField then continue end
+					local gap = clearance(step)
+					local finish = math.huge
+					for _, m in ipairs(near) do
+						finish = math.min(finish,(m.d+m.v*0.36-step).Magnitude)
+					end
+					local value = math.min(gap,18)*3 + math.min(finish,30) + forward:Dot(step)/(stride*stride)
+					if (gap >= 9 or gap >= initial-0.1 and finish >= 18) and finish >= 15 then safe = true value += 100 end
+					if value > score then goal, score = pos+step, value end
+				end
+				if not safe and clearance(Vector3.zero)<10 and h.FloorMaterial ~= Enum.Material.Air and now-lastJump>0.7 then
+					lastJump = now
+					h.Jump = true
+				end
+				farmMoveTo(goal or pos)
+				return true
+			end
+		end
 		farmStep = function(options)
+			if options.rbc and state.cogRoute(options) then return end
 			if options.blooms or options.petals then options = table.clone(options) end
 		if tokenSys.waitForPrecision() and (next(tracked.precise) or next(tracked.precise2)) then
 			options = table.clone(options)
@@ -51855,7 +51932,7 @@ end
 			for i = 1, 4 do
 				succeeded = succeeded or pcall(function()
 					if label == "Bubble Mask" then
-						goTo(locations.BlueHQ, tool)
+						goTo(locations.BlueHQ, label)
 					elseif label == "Diamond Mask" then
 						goTo(locations.DiamondMaskShop, label)
 					elseif label == "Fire Mask" then
@@ -51865,6 +51942,8 @@ end
 					elseif label ~= "Honey Mask" then
 						if label == "Gummy Mask" then
 							handlers["Glue Dispenser"](locations.GummyBearShop)
+						elseif label:match(" Helmet$") then
+							goTo(locations.BasicShop, label)
 						end
 					else
 						goTo(locations.Ace, label)
@@ -51916,6 +51995,14 @@ end
 					elseif label ~= "Petal Wand" then
 						if label == "Gummyballer" then
 							handlers["Glue Dispenser"](locations.GummyBearShop)
+						else
+							for _, shop in ipairs(workspace.Shops:GetChildren()) do
+								local items = shop:FindFirstChild("Items")
+								if items and items:FindFirstChild(label) and locations[shop.Name] then
+									goTo(locations[shop.Name], label)
+									break
+								end
+							end
 						end
 					else
 						goTo(locations["Petal Shop"], label)
@@ -51938,6 +52025,57 @@ end
 			end
 		end
 
+		function state.questGear(color, required)
+			local q = cfg.autoquest
+			if not (q.oldtool or q.oldmask or color and (q.automask or q.autotool)) then return end
+			local char = localPlayer.Character
+			if not char or not getHumanoid() or getHumanoid().Health <= 0 then return end
+			local function change(kind, desired, owned, equip)
+				local slot = "old"..kind
+				local previous = q[slot]
+				local current
+				if kind == "tool" then
+					current = gameApi:Cache("EquippedCollector")
+				else
+					for _, item in ipairs(char:GetChildren()) do
+						if item.Name:match(" Mask$") or item.Name:match(" Helmet$") then current = item.Name break end
+					end
+				end
+				if desired and not table.find(gameApi:Cache(owned), desired) then desired = nil end
+				local target = desired or previous
+				if not current or not target or not table.find(gameApi:Cache(owned), target) then return end
+				if current ~= target then
+					if not previous then
+						q[slot] = current
+						saveConfig()
+					end
+					equip(target)
+					task.wait(0.4)
+					gameApi:CacheUpdate()
+				end
+				if not desired and localPlayer.Character and localPlayer.Character:FindFirstChild(target) then
+					q[slot] = false
+					saveConfig()
+				end
+			end
+			if not required and (q.oldtool or color and q.autotool) then
+				change("tool", color and q.autotool and q[color.."tool"], "Collectors", equipCollector)
+			end
+			if q.oldmask or color and q.automask then
+				change("mask", color and q.automask and q[color.."mask"], "Accessories", equipAccessory)
+			end
+		end
+		function state.restoreQuestGear()
+			task.spawn(function()
+				for attempt = 1, 3 do
+					if not (cfg.autoquest.oldtool or cfg.autoquest.oldmask) then return end
+					if attempt > 1 and not state.stop and cfg.autofarm.enabled and cfg.autoquest.enabled then return end
+					local ok, err = pcall(state.questGear, nil, false)
+					if not ok then logger.warn("Quest equipment", err) end
+					task.wait(1)
+				end
+			end)
+		end
 		getAggroMobs = function()
 			local aggroPositions = {}
 
@@ -55968,6 +56106,27 @@ local function findPuffshroom(v118, v119, v120)
 	return bestPuffshroom.v, bestPuffshroom.rarity, bestPuffshroom.lvl
 end
 
+		state.puffItems = { "Gumdrops", "Stinger", "Enzymes", "Glue", "Oil", "Snowflake", "Blue Extract", "Red Extract", "Jelly Beans", "Tropical Drink", "Purple Potion", "Super Smoothie" }
+		do
+			local used = setmetatable({}, {__mode = "k"})
+			function state.feedPuff(puff, rarity, level)
+				local p = cfg.puffshrooms
+				if not ((rarity == "Legendary" and p.legendaryuse) or (rarity == "Mythic" and p.mythicuse)) or level < p.materiallevel then return end
+				used[puff] = used[puff] or {}
+				for _, name in ipairs(state.puffItems) do
+					if not puff.Parent or not puff:FindFirstChild("Puffball Stem") then break end
+					local cooldown = ({Gumdrops=1, Stinger=30, Snowflake=10, ["Jelly Beans"]=30, ["Purple Potion"]=900, ["Super Smoothie"]=1200})[name] or 600
+					if p.materiallist and p.materiallist[name] and not used[puff][name] and not buffs.Materials[name:gsub(" ", "")]
+						and os.time() - (cache.Materials[name] or 0) >= cooldown then
+						used[puff][name] = true
+						if inventory:Use(name, true) then
+							cache.Materials[name] = os.time()
+							saveConfig(true)
+						end
+					end
+				end
+			end
+		end
 local farmPuffshroom
 
 farmPuffshroom = function(v119)
@@ -56003,6 +56162,9 @@ farmPuffshroom = function(v119)
 
 			walkTo(position2, true, 10)
 
+			if puffshroom.Parent and getFieldAt(getRootPart().Position) == field then
+				state.feedPuff(puffshroom, puffRarity, puffLevel)
+			end
 			if not (not cfg.autofarm.autosprinkler or farmState.field == field.Name) then
 				farmState:Place({ position2 })
 				farmState.field = field.Name
@@ -59595,7 +59757,7 @@ do
 														tool_ = v134.Tool
 														character = localPlayer.Character
 
-														if not character:FindFirstChild(v134.Tool) and not autoquest.oldtool then
+														if not character:FindFirstChild(v134.Tool) then
 															name = nil
 															tool_2 = v134.Tool
 
@@ -59622,14 +59784,13 @@ do
 																		error("return", 0)
 																	end
 
-																	task.wait(0.25)
-																	gameApi:Event("ItemPackageEvent", "Equip", { Type = v134.Tool, Category = "Collector" })
-																	gameApi:CacheUpdate()
-
 																	if not autoquest.oldtool then
 																		autoquest.oldtool = gameApi:Cache("EquippedCollector")
 																		saveConfig()
 																	end
+																	task.wait(0.25)
+																	gameApi:Event("ItemPackageEvent", "Equip", { Type = v134.Tool, Category = "Collector" })
+																	gameApi:CacheUpdate()
 																end
 															end
 														end
@@ -59827,7 +59988,7 @@ do
 												tool_ = v134.Tool
 												character = localPlayer.Character
 
-												if not character:FindFirstChild(v134.Tool) and not autoquest.oldtool then
+												if not character:FindFirstChild(v134.Tool) then
 													name = nil
 													tool_2 = v134.Tool
 
@@ -59855,13 +60016,13 @@ do
 															end
 
 															task.wait(0.25)
-															gameApi:Event("ItemPackageEvent", "Equip", { Type = v134.Tool, Category = "Collector" })
-															gameApi:CacheUpdate()
-
 															if not autoquest.oldtool then
 																autoquest.oldtool = gameApi:Cache("EquippedCollector")
 																saveConfig()
 															end
+															gameApi:Event("ItemPackageEvent", "Equip", { Type = v134.Tool, Category = "Collector" })
+															gameApi:CacheUpdate()
+
 														end
 													end
 												end
@@ -60052,7 +60213,7 @@ do
 											tool_ = v134.Tool
 											character = localPlayer.Character
 
-											if not character:FindFirstChild(v134.Tool) and not autoquest.oldtool then
+											if not character:FindFirstChild(v134.Tool) then
 												name = nil
 												tool_2 = v134.Tool
 
@@ -60080,13 +60241,13 @@ do
 														end
 
 														task.wait(0.25)
-														gameApi:Event("ItemPackageEvent", "Equip", { Type = v134.Tool, Category = "Collector" })
-														gameApi:CacheUpdate()
-
 														if not autoquest.oldtool then
 															autoquest.oldtool = gameApi:Cache("EquippedCollector")
 															saveConfig()
 														end
+														gameApi:Event("ItemPackageEvent", "Equip", { Type = v134.Tool, Category = "Collector" })
+														gameApi:CacheUpdate()
+
 													end
 												end
 											end
@@ -60334,57 +60495,8 @@ do
 							end
 						end
 					end
+					options.requiredTool = tool_
 
-					if not tool_ and autoquest.oldtool then
-						if not localPlayer.Character:FindFirstChild(autoquest.oldtool) then
-							local name = nil
-							local oldtool = autoquest.oldtool
-
-							if table.find(gameApi:Cache().Collectors, oldtool) then
-								for _, child in ipairs(workspace.Shops:GetChildren()) do
-									for _, child2 in ipairs(child.Items:GetChildren()) do
-										if child2.Name == autoquest.oldtool then
-											name = child.Name
-											break
-										end
-									end
-								end
-
-								if not (not name or not (name == "BasicShop" or not ((name ~= "ProShop" or not (state.bees >= 10)) and (name ~= "Mountaintop" or not (state.bees >= 25)) and (name ~= "Petal Shop" or not (state.bees >= 35)) and (name ~= "BlueHQ" or not state.bluehq) and (name ~= "RedHQ" or not state.redhq) and (name ~= "GummyBearShop" or not gummylair)))) then
-									questData:Status("Auto Quest: Equipping", autoquest.oldtool, "(Last Tool)")
-									local ok = nil
-
-									for i = 1, 4 do
-										ok = ok or pcall(function()
-											if name ~= "GummyBearShop" then
-												goTo(locations[name], name)
-											else
-												handlers["Glue Dispenser"](locations.GummyBearShop)
-											end
-										end)
-									end
-
-									if not ok then
-										task.wait(1)
-										error("return", 0)
-									end
-
-									task.wait(0.25)
-									gameApi:Event("ItemPackageEvent", "Equip", { Type = autoquest.oldtool, Category = "Collectors" })
-									gameApi:CacheUpdate()
-									autoquest.oldtool = false
-									saveConfig()
-
-									if name == "GummyBearShop" then
-										task.wait(0.5)
-										getHumanoid().Health = 0
-										localPlayer.CharacterAdded:Wait()
-										task.wait(1)
-									end
-								end
-							end
-						end
-					end
 				end
 
 				table.sort(data, function(v134, v135)
@@ -60459,6 +60571,8 @@ do
                         if autoquest.farmtokens and field and availableFields[field] then
                             questData:Status("Auto Quest: Collecting tokens in", field, "(" .. v134.Title .. ")")
                             questData.Current = v134
+		options.questField = field
+		options.questColor = v134.Color and v134.Color:lower():match("^%a+")
                             setField(field)
                             return
                         end
@@ -60474,6 +60588,8 @@ do
 								questData:Status("Auto Quest: Collecting petals in", v134.Field, "(" .. v134.Title .. ")")
 								options.petals = true
 								questData.Current = v134
+								options.questField = v134.Field
+								options.questColor = v134.Color and v134.Color:lower():match("^%a+")
 								setField(v134.Field)
 								return
 							end
@@ -60499,12 +60615,16 @@ do
 							questData:Status("Auto Quest: Collecting", string.lower(v134.Color) .. " petals in", fieldName, v137)
 							options.petals = true
 							questData.Current = v134
+							options.questField = fieldName
+							options.questColor = v134.Color and v134.Color:lower():match("^%a+")
 							setField(fieldName)
 							return
 						end
 
 						questData:Status("Auto Quest: Collecting duped tokens in " .. v134.Field .. " (" .. v134.Title .. ")")
 						options.dupedtokensquest = true
+						options.questField = v134.Field
+						options.questColor = v134.Color and v134.Color:lower():match("^%a+")
 						setField(v134.Field)
 						return
 					end
@@ -60517,6 +60637,8 @@ do
 						end
 
 						questData.Current = v134
+						options.questField = v134.Field
+						options.questColor = v134.Color and v134.Color:lower():match("^%a+")
 						setField(v134.Field)
 						return
 					end
@@ -60537,6 +60659,8 @@ do
 						end
 
 						questData.Current = v134
+						options.questField = autoquest.bestbluefield
+						options.questColor = v134.Color and v134.Color:lower():match("^%a+")
 						setField(autoquest.bestbluefield)
 						return
 					end
@@ -60549,6 +60673,8 @@ do
 						end
 
 						questData.Current = v134
+						options.questField = autoquest.bestredfield
+						options.questColor = v134.Color and v134.Color:lower():match("^%a+")
 						setField(autoquest.bestredfield)
 						return
 					end
@@ -60572,6 +60698,8 @@ do
 					end
 
 					questData.Current = v134
+					options.questField = autoquest.bestwhitefield
+					options.questColor = v134.Color and v134.Color:lower():match("^%a+")
 					setField(autoquest.bestwhitefield)
 					return
 				end
@@ -62925,10 +63053,6 @@ do
 										inventory.planters = nil
 									end
 
-									if not (itemCategory ~= "Collector" or not cfg.autoquest.oldtool) then
-										cfg.autoquest.oldtool = nextItem
-										saveConfig()
-									end
 
 									if name == "GummyBearShop" then
 										task.wait(0.5)
@@ -63260,7 +63384,7 @@ do
 				killStumpSnail()
 			end
 
-			if not (not cfg.convert.autoHoneyMask and not cfg.combat.demonmask or not (cfg.vars.movement == "Tween" or cfg.convert.defaultMask ~= "Demon Mask")) then
+			if not cfg.autoquest.oldmask and not (not cfg.convert.autoHoneyMask and not cfg.combat.demonmask or not (cfg.vars.movement == "Tween" or cfg.convert.defaultMask ~= "Demon Mask")) then
 				if not localPlayer.Character:FindFirstChild(cfg.convert.defaultMask) then
 					equipAccessory(cfg.convert.defaultMask)
 				end
@@ -63558,6 +63682,14 @@ do
 				end
 			end
 
+			do
+				local field = options.questField
+				local color = options.questColor
+				if color ~= "red" and color ~= "blue" and color ~= "white" then
+					color = field and (state.bluefields[field] and "blue" or state.redfields[field] and "red" or "white")
+				end
+				state.questGear(cfg.autoquest.enabled and field == currentFieldName and color or nil, options.requiredTool)
+			end
 			if currentFieldName == "Stump Field" then
 				killStumpSnail(true)
 			end
@@ -63725,6 +63857,7 @@ ScreenGui.Destroying:Connect(function()
 	stopMovement()
 	connections:CancelAll()
 	threads:CancelAll()
+		state.restoreQuestGear()
 		if tokenSys and tokenSys.restoreStarSpeed then tokenSys.restoreStarSpeed() end
 
 	for k in pairs(tokenFilter.list) do
@@ -64789,6 +64922,7 @@ do
 		end
 
 		state.stop = stop or nil
+	if stop then state.restoreQuestGear() end
 	end)
 
 	Home.Toggle(true)
@@ -65009,6 +65143,7 @@ do
 						stopMovement()
 					end
 					if not n and state.tweennoclip then stopMovement() end
+				if not n then state.restoreQuestGear() end
 				end, "autofarm", "enabled")
 				controls.Autofarm = idleAutofarmControl
                 _G.BssFarmerIdleBridge = {
@@ -65653,6 +65788,10 @@ local combinedIconIds = {}
 
 			Puffshrooms.AddSwitch("High Level Priority", nil, "puffshrooms", "highlvlpriority")
 			Puffshrooms.AddSwitch("Maintain 100x Blessing", nil, "puffshrooms", "maintain")
+			Puffshrooms.AddSwitch("Use Materials: Legendary", nil, "puffshrooms", "legendaryuse")
+			Puffshrooms.AddSwitch("Use Materials: Mythic", nil, "puffshrooms", "mythicuse")
+			Puffshrooms.AddSlider("Materials Min Level", nil, 1, 30, "puffshrooms", "materiallevel", { Left = true })
+			Puffshrooms.AddDropdown("Materials List", state.puffItems, nil, nil, "puffshrooms", "materiallist", { Multiple = true, Width = 250 })
 			Puffshrooms.AddSlider("Minimum Level", nil, 1, 30, "puffshrooms", "min", { Left = true })
 			Puffshrooms.AddSlider("Maximum Level", nil, 1, 30, "puffshrooms", "max", { Left = true })
 			Puffshrooms.AddSlider("Minimum Time (seconds)", nil, 1, 60, "puffshrooms", "mintime", { Left = true })
@@ -65846,7 +65985,7 @@ local combinedIconIds = {}
 				local mainQuestFolder = quests.AddFolder("Main Quest Toggles")
 				local repeatQuestFolder = quests.AddFolder("Repeatable Quest Toggles")
 				local feedFolder = quests.AddFolder("Feed Settings", true)
-				Quests.AddSwitch("Auto Quest", nil, "autoquest", "enabled")
+				Quests.AddSwitch("Auto Quest", function(on) if not on then state.restoreQuestGear() end end, "autoquest", "enabled")
 
 				local questNpcs = {
 					"Bee Bear",
@@ -65874,6 +66013,12 @@ local combinedIconIds = {}
 				controls.bestredfield = questSettingsFolder.AddDropdown("Best Red Field", state.redfields, true, nil, "autoquest", "bestredfield", { Field = true, Width = 250 })
 				controls.bestwhitefield = questSettingsFolder.AddDropdown("Best White Field", state.whitefields, true, nil, "autoquest", "bestwhitefield", { Field = true, Width = 250 })
 				questSettingsFolder.AddDropdown("Goo Method", { "Passive", "Gumdrops" }, nil, nil, "autoquest", "goomethod")
+		questSettingsFolder.AddSwitch("Auto Mask", nil, "autoquest", "automask")
+		questSettingsFolder.AddSwitch("Auto Tools", nil, "autoquest", "autotool")
+		for _, color in ipairs({"Red","Blue","White"}) do
+			questSettingsFolder.AddDropdown(color .. " Quest Mask", {"Fire Mask","Bubble Mask","Honey Mask","Demon Mask","Diamond Mask","Gummy Mask"}, nil, nil, "autoquest", color:lower().."mask", {Width=250})
+			questSettingsFolder.AddDropdown(color .. " Quest Tool", {"Dark Scythe","Tide Popper","Gummyballer"}, nil, nil, "autoquest", color:lower().."tool", {Width=250})
+		end
 
 				if state.beesmas then
 					questSettingsFolder.AddSwitch("Do Xmas Quests", nil, "autoquest", "xmas")
