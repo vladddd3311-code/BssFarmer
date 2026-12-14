@@ -8123,11 +8123,11 @@ do
 
 	-- opts: the pickTarget options. xflame: true while lining up X-Flame (applies opts.range to every token kind).
 	-- Returns bestToken (take it right away) and fallbackToken ({d, v}: only if nothing else needs doing)
-	function tokenSys.pick(opts, xflame, linksOnly)
-		tokenSys.sweep()
+	function tokenSys.pick(opts, xflame, linksOnly, preview)
+		if not preview then tokenSys.sweep() end
 
 		local autofarm = cfg.autofarm
-		local root = getRootPart().Position
+		local root = preview and preview.pos or getRootPart().Position
 		local checkHeight = opts.checkheight
 		local avoid = opts.avoid
 		local range, origin = opts.range, opts.origin
@@ -8145,6 +8145,11 @@ do
 
 		local function usable(entry, applyRange)
 			local pos = entry.Position
+			if preview then
+				if preview.seen[entry.ID] or not tokenSys.map[entry.ID] then return false end
+				local d2 = flatDistanceSq(pos, root)
+				if d2 < 16 or d2 > preview.remaining^2 or entry.End <= preview.time + math.sqrt(d2)/preview.speed then return false end
+			end
 
 			if checkHeight and math.abs(pos.Y - root.Y) >= 6 then
 				return false
@@ -8525,6 +8530,29 @@ do
         return tokenSys.pick(opts, true, true)
     end
 
+	-- Forecast only. Real pickups still recheck interrupts and priorities.
+	function tokenSys.previewRoute(entry, opts, humanoid)
+		local now = os.clock()
+		local previous = state.tokenForecast
+		if previous and previous.first == entry and now < previous.refresh then return end
+		local plan = {first=entry, nextTokens={}, refresh=now+0.18}
+		state.tokenForecast = plan
+		local speed = math.max(1,humanoid.WalkSpeed)
+		local sim = {pos=entry.Position, seen={[entry.ID]=true}, remaining=160,
+			speed=speed, time=now+distanceTo(entry.Position,true)/speed}
+		for i=1,11 do
+			local priority, fallback = tokenSys.pick(opts, true, false, sim)
+			local nextEntry = priority or (fallback and fallback.v)
+			if not nextEntry then break end
+			local distance = math.sqrt(flatDistanceSq(sim.pos,nextEntry.Position))
+			sim.remaining -= distance
+			sim.time += distance/speed
+			sim.pos = nextEntry.Position
+			sim.seen[nextEntry.ID] = true
+			table.insert(plan.nextTokens,nextEntry)
+		end
+	end
+
     function tokenSys.collect(entry, opts)
 		local humanoid = getHumanoid()
 		local root = getRootPart()
@@ -8535,6 +8563,7 @@ do
 		local radiusSq = festive and 2.25 or 16
 
 		local function finishRun()
+			if state then state.tokenForecast = nil end
             if not cfg.vars.antiglide or not cfg.autofarm.enabled or not state then return end
             state.antiGlideTarget = nil
             state.antiGlideTargetUntil = nil
@@ -8584,6 +8613,7 @@ do
 			end
 			if cfg.misc.drawRoute then
 				state.routeHumanoid, state.routeGoal, state.routeExpiry = humanoid, entry.Position, os.clock()+0.2
+				if not festive then tokenSys.previewRoute(entry, opts or {}, humanoid) end
 			end
 			humanoid:Move(Vector3.new(dx, 0, dz).Unit, false)
 			local delta = RunService.PreRender:Wait()
@@ -65038,7 +65068,7 @@ do
 			visible = n
 		end
 		local render = RunService.RenderStepped:Connect(function()
-			if not cfg.misc.drawRoute then hideAfter(0) return end
+			if not cfg.misc.drawRoute then state.tokenForecast = nil hideAfter(0) return end
 			local char, camera = localPlayer.Character, workspace.CurrentCamera
 			local root = char and char:FindFirstChild("HumanoidRootPart")
 			local h = char and char:FindFirstChildOfClass("Humanoid")
@@ -65073,10 +65103,21 @@ do
 			local trip = state.fastRareTrip
 			local goal, direction = h.WalkToPoint, h.MoveDirection
 			local target = state.routeHumanoid == h and os.clock() < state.routeExpiry and state.routeGoal
+			local forecast = state.tokenForecast
 			if trip and trip.destination then
 				line(trip.destination)
 			elseif align and align.Enabled and align.Mode == Enum.PositionAlignmentMode.OneAttachment then
 				line(align.Position)
+			elseif forecast and target == forecast.first.Position and tokenSys.map[forecast.first.ID] then
+				line(target)
+				local now = os.clock()
+				for _, entry in ipairs(forecast.nextTokens) do
+					if tokenSys.map[entry.ID] and entry.End > now then
+						line(entry.Position)
+					else
+						forecast.refresh = 0
+					end
+				end
 			elseif path and path[index] and (path[index].Position-goal).Magnitude < 1 and (direction.Magnitude > 0.01 or target) then
 				if (goal-from).Magnitude <= 4 and path[index+1] then index += 1 end
 				for i=index, math.min(index+31,#path) do line(path[i].Position) end
@@ -68092,7 +68133,7 @@ input.Text=""; render()
 			do
 				local debug_ = controls.debug
 				local Debug = debug_.AddFolder("Debug")
-				Debug.AddSwitch("Show Baritone", nil, "misc", "drawRoute", { Tooltip = "Show a thin line to the target and upcoming waypoints." })
+				Debug.AddSwitch("Show Baritone", nil, "misc", "drawRoute", { Tooltip = "Preview up to 12 token pickups or the upcoming movement route." })
 				local antiLagFolder = debug_.AddFolder("Anti Lag", true)
 				local detectedFolder = debug_.AddFolder("Detected Features")
 
