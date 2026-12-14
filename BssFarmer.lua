@@ -7674,6 +7674,10 @@ end
 
 local function farmMoveTo(target)
 	local humanoid = getHumanoid()
+	if cfg.misc.drawRoute and typeof(target) == "Vector3" then
+		state.routeHumanoid, state.routeGoal = humanoid, target
+		state.routeExpiry = os.clock() + math.clamp(distanceTo(target)/math.max(1,humanoid.WalkSpeed)+0.3,0.3,4)
+	end
 	if cfg.vars.antiglide and cfg.autofarm.enabled and typeof(target) == "Vector3" then
 		local root = getRootPart()
 		local distance = (Vector3.new(target.X, 0, target.Z) - Vector3.new(root.Position.X, 0, root.Position.Z)).Magnitude
@@ -8577,6 +8581,9 @@ do
 			if cfg.vars.antiglide then
 				state.antiGlideTarget = entry.Position
 				state.antiGlideTargetUntil = os.clock() + 0.2
+			end
+			if cfg.misc.drawRoute then
+				state.routeHumanoid, state.routeGoal, state.routeExpiry = humanoid, entry.Position, os.clock()+0.2
 			end
 			humanoid:Move(Vector3.new(dx, 0, dz).Unit, false)
 			local delta = RunService.PreRender:Wait()
@@ -65019,75 +65026,62 @@ do
 	taskFont.MaxTextSize = 12
 	taskFont.Parent = taskLabel
 	do
-		local nodes, beams = {}, {}
-		local visible, lastColor = 0, nil
-		local function node(i)
-			if not nodes[i] then
-				local a = Instance.new("Attachment")
-				a.Name = "AtlasRoutePoint"
-				a.Parent = workspace.Terrain
-				nodes[i] = a
-			end
-			return nodes[i]
-		end
+		local overlay = Instance.new("ScreenGui")
+		overlay.Name = "AtlasRoute"
+		overlay.IgnoreGuiInset = true
+		overlay.ResetOnSpawn = false
+		overlay.DisplayOrder = ScreenGui.DisplayOrder - 1
+		overlay.Parent = ScreenGui.Parent
+		local lines, visible = {}, 0
 		local function hideAfter(n)
-			for i=n+1,visible do beams[i].Enabled = false end
+			for i=n+1,visible do lines[i].Visible = false end
 			visible = n
 		end
 		local render = RunService.RenderStepped:Connect(function()
-			if not cfg.misc.drawRoute then
-				hideAfter(0)
-				state.routePath = nil
-				return
-			end
-			local char = localPlayer.Character
+			if not cfg.misc.drawRoute then hideAfter(0) return end
+			local char, camera = localPlayer.Character, workspace.CurrentCamera
+			local root = char and char:FindFirstChild("HumanoidRootPart")
 			local h = char and char:FindFirstChildOfClass("Humanoid")
-			local root = h and h.RootPart
-			if not root or h.Health <= 0 then
-				hideAfter(0)
-				state.routePath = nil
-				return
-			end
-			local tint = taskLabel.TextColor3
-			if tint ~= lastColor then
-				lastColor = tint
-				for _, beam in ipairs(beams) do beam.Color = ColorSequence.new(tint) end
-			end
+			if not camera or not root or not h or h.Health <= 0 then hideAfter(0) return end
 			local from, used = root.Position, 0
 			local function line(to)
-				if (to-from).Magnitude < 0.15 then return end
-				used += 1
-				local beam = beams[used]
-				if not beam then
-					beam = Instance.new("Beam")
-					beam.Name = "AtlasRoute"
-					beam.Attachment0, beam.Attachment1 = node(used), node(used+1)
-					beam.FaceCamera = true
-					beam.Width0, beam.Width1 = 0.075, 0.075
-					beam.LightInfluence = 0
-					beam.LightEmission = 0.25
-					beam.Segments = 1
-					beam.Color = ColorSequence.new(tint)
-					beam.Transparency = NumberSequence.new(0.12)
-					beam.Parent = nodes[used]
-					beams[used] = beam
-				end
-				if used == 1 then nodes[1].WorldPosition = from end
-				nodes[used+1].WorldPosition = to
-				beam.Enabled = true
+				local a = camera:WorldToViewportPoint(from)
+				local b = camera:WorldToViewportPoint(to)
 				from = to
+				if a.Z <= 0 or b.Z <= 0 then return end
+				local dx,dy = b.X-a.X,b.Y-a.Y
+				local length = math.sqrt(dx*dx+dy*dy)
+				if length < 1 then return end
+				used += 1
+				local bar = lines[used]
+				if not bar then
+					bar = Instance.new("Frame")
+					bar.Name = "RouteSegment"
+					bar.AnchorPoint = Vector2.new(0.5,0.5)
+					bar.BorderSizePixel = 0
+					bar.Parent = overlay
+					lines[used] = bar
+				end
+				bar.BackgroundColor3 = taskLabel.TextColor3
+				bar.Position = UDim2.fromOffset((a.X+b.X)/2,(a.Y+b.Y)/2)
+				bar.Size = UDim2.fromOffset(length+1,2)
+				bar.Rotation = math.deg(math.atan2(dy,dx))
+				bar.Visible = true
 			end
 			local path, index = state.routePath, state.routeIndex
 			local align = root:FindFirstChildOfClass("AlignPosition")
 			local trip = state.fastRareTrip
 			local goal, direction = h.WalkToPoint, h.MoveDirection
+			local target = state.routeHumanoid == h and os.clock() < state.routeExpiry and state.routeGoal
 			if trip and trip.destination then
 				line(trip.destination)
 			elseif align and align.Enabled and align.Mode == Enum.PositionAlignmentMode.OneAttachment then
 				line(align.Position)
-			elseif path and path[index] and (path[index].Position-goal).Magnitude < 1 then
-				if (goal-from).Magnitude <= 4 then index += 1 end
+			elseif path and path[index] and (path[index].Position-goal).Magnitude < 1 and (direction.Magnitude > 0.01 or target) then
+				if (goal-from).Magnitude <= 4 and path[index+1] then index += 1 end
 				for i=index, math.min(index+31,#path) do line(path[i].Position) end
+			elseif target and (target-from).Magnitude > 1 and (direction.Magnitude < 0.01 or direction:Dot(target-from)>0) then
+				line(target)
 			elseif direction.Magnitude > 0.01 then
 				if goal ~= Vector3.zero and direction:Dot(goal-from)>0 then
 					line(goal)
@@ -65099,7 +65093,7 @@ do
 		end)
 		ScreenGui.Destroying:Connect(function()
 			render:Disconnect()
-			for _, a in ipairs(nodes) do a:Destroy() end
+			overlay:Destroy()
 		end)
 	end
 	local sessionHoneyLabel = Home.AddLabel("Session Honey: 0?")
