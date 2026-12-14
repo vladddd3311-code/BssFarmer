@@ -65020,8 +65020,46 @@ do
 	taskFont.Parent = taskLabel
 	do
 		local segments = {}
-		local history, previousRoot = {}, nil
+		local ribbons, anchors = {}, {}
+		local previousRoot, previousColor
+		local function clearTrail()
+			for _, ribbon in ipairs(ribbons) do ribbon:Destroy() end
+			for _, anchor in ipairs(anchors) do anchor:Destroy() end
+			table.clear(ribbons)
+			table.clear(anchors)
+			previousRoot, previousColor = nil, nil
+		end
+		local function attachTrail(root)
+			previousRoot = root
+			for i, width in ipairs({0.64, 0.16}) do
+				local ribbon = Instance.new("Trail")
+				ribbon.Name = "AtlasRibbon"
+				for _, side in ipairs({-1,1}) do
+					local anchor = Instance.new("Attachment")
+					anchor.Name = "AtlasTrailPoint"
+					anchor.Position = Vector3.new(0,-1.35 + side*width,0.32)
+					anchor.Parent = root
+					table.insert(anchors,anchor)
+					if side == -1 then ribbon.Attachment0 = anchor else ribbon.Attachment1 = anchor end
+				end
+				ribbon.FaceCamera = true
+				ribbon.LightEmission = 0.65
+				ribbon.LightInfluence = 0
+				ribbon.Lifetime = 1.25
+				ribbon.MinLength = 0.08
+				ribbon.MaxLength = 65
+				ribbon.WidthScale = NumberSequence.new({
+					NumberSequenceKeypoint.new(0,1),
+					NumberSequenceKeypoint.new(0.55,0.68),
+					NumberSequenceKeypoint.new(1,0)
+				})
+				ribbon.Transparency = NumberSequence.new(i == 1 and 0.75 or 0.08,1)
+				ribbon.Parent = root
+				table.insert(ribbons,ribbon)
+			end
+		end
 		ScreenGui.Destroying:Connect(function()
+			clearTrail()
 			for _, part in ipairs(segments) do part:Destroy() end
 		end)
 		threads:Add("AtlasRoute", function()
@@ -65030,11 +65068,17 @@ do
 				local char = localPlayer.Character
 				local h = char and char:FindFirstChildOfClass("Humanoid")
 				local root = h and h.RootPart
-				if previousRoot ~= root or not cfg.misc.drawRoute then table.clear(history) end
-				previousRoot = root
-				if cfg.misc.drawRoute and root and h.Health > 0 then
+				local active = cfg.misc.drawRoute and root and h.Health > 0
+				if previousRoot and (previousRoot ~= root or not active) then clearTrail() end
+				if active then
+					local tint = taskLabel.TextColor3
+					if not previousRoot then attachTrail(root) end
+					if previousColor ~= tint then
+						for _, ribbon in ipairs(ribbons) do ribbon.Color = ColorSequence.new(tint) end
+						previousColor = tint
+					end
 					local from = root.Position
-					local function line(to, trail)
+					local function line(to)
 						local length = (to-from).Magnitude
 						if length < 0.15 then return end
 						used += 1
@@ -65047,8 +65091,9 @@ do
 							part.Material = Enum.Material.Neon
 							segments[used] = part
 						end
-						part.Color = trail and Color3.fromRGB(107,94,255) or used == 1 and Color3.fromRGB(50,255,144) or Color3.fromRGB(0,195,255)
-						part.Size = Vector3.new(0.18,0.18,length)
+						part.Color = tint
+						part.Transparency = math.min(0.84,0.44 + used*0.025)
+						part.Size = Vector3.new(0.09,0.09,length)
 						part.CFrame = CFrame.lookAt((from+to)/2,to)
 						part.Parent = workspace
 						from = to
@@ -65065,15 +65110,6 @@ do
 					elseif h.MoveDirection.Magnitude > 0 and h.WalkToPoint ~= Vector3.zero and h.MoveDirection:Dot(h.WalkToPoint-from)>0 then
 						line(h.WalkToPoint)
 					end
-					from = root.Position
-					local now = os.clock()
-					while history[1] and now-history[1].time>2 do table.remove(history,1) end
-					local lastPoint = history[#history]
-					if lastPoint and (from-lastPoint.pos).Magnitude > 80 then table.clear(history) end
-					if not history[1] or (from-lastPoint.pos).Magnitude >= 1.5 then
-						table.insert(history,{time=now,pos=from})
-					end
-					for i=#history,1,-1 do line(history[i].pos,true) end
 				end
 				if used == 0 then state.routePath = nil end
 				for i=used+1,#segments do segments[i].Parent = nil end
@@ -68076,7 +68112,7 @@ input.Text=""; render()
 			do
 				local debug_ = controls.debug
 				local Debug = debug_.AddFolder("Debug")
-				Debug.AddSwitch("Show Baritone", nil, "misc", "drawRoute", { Tooltip = "Green: target. Cyan: next waypoints. Purple: recent movement." })
+				Debug.AddSwitch("Show Baritone", nil, "misc", "drawRoute", { Tooltip = "Show the route and a fading trail in your GUI color." })
 				local antiLagFolder = debug_.AddFolder("Anti Lag", true)
 				local detectedFolder = debug_.AddFolder("Detected Features")
 
