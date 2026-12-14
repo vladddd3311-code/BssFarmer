@@ -43600,7 +43600,7 @@ do
 				local distance = (root.Position - tokenData.Pos).Magnitude
 				local tween = TweenService:Create(root, TweenInfo.new(math.max(distance / 200, 0.01), Enum.EasingStyle.Linear), { CFrame = CFrame.new(tokenData.Pos) })
 				stopMovement()
-				local trip = { id = tokenData.ID, tween = tween, outbound = true, lost = false }
+				local trip = { id = tokenData.ID, tween = tween, outbound = true, lost = false, destination = tokenData.Pos }
 				state.fastRareTrip = trip
 				state.fasttween = true
 				local expires = os.clock() + (tonumber(tokenData.Dur) or 60)
@@ -43632,6 +43632,7 @@ do
 						end
 						if trip.lost and not interrupted() then
 							local returnTime = (root.Position - origin.Position).Magnitude / 200
+							trip.destination = origin.Position
 							trip.tween = TweenService:Create(root, TweenInfo.new(math.max(returnTime, 0.01), Enum.EasingStyle.Linear), { CFrame = origin })
 							trip.tween:Play()
 							while trip.tween.PlaybackState == Enum.PlaybackState.Playing do
@@ -43725,6 +43726,8 @@ do
 			return matchCount, firstMatch, secondMatch
 		end,
 		Do = function(matcher, gameFrame, slotFrame, tileList)
+			state.matchFrame = gameFrame
+			state.taskTitle = "Memory Match"
 			local countLabel = gameFrame.ChancesFrame.CountLabel
 			local attempts = 0
 			local matchedFlags = {}
@@ -52235,6 +52238,7 @@ end
 		local function harvestPlanter(planterData)
 			reportStatus(3)
 			logger.log("Harvesting", planterData.name, "in", planterData.field)
+			state.taskTitle = "Planter • Harvest"
 			setField(planterData.field)
 			goToField()
 			walkTo(planterData.position, true, 5)
@@ -52287,6 +52291,7 @@ end
 			if ok then
 				reportStatus(3)
 				logger.log("Planting", planterName, "in", fieldName, suffix and "(" .. suffix .. ")" or "")
+				state.taskTitle = "Planter • Plant"
 				setField(fieldName)
 				goToField()
 				walkTo(position, true)
@@ -54254,6 +54259,7 @@ end
 
 				reportStatus(3)
 				logger.log("Doing", name)
+				state.taskTitle = tostring(name)
 
 				if name == "Glue Dispenser" then
 					ok3 = nil
@@ -54682,6 +54688,7 @@ end
 
 					reportStatus(3)
 					logger.log("Doing", name)
+					state.taskTitle = tostring(name)
 
 					if name == "Glue Dispenser" then
 						ok3 = nil
@@ -59258,6 +59265,7 @@ do
 
 			if imageLabel.ImageTransparency == 0 or not (label ~= "Polar Bear" or gameApi:Cache({ "NPCs", label })) then
 				logger.log("Auto Quest: Claiming", label)
+				state.taskTitle = "Quest • " .. tostring(label)
 				local exitTo = nil
 
 				while true do
@@ -63835,6 +63843,7 @@ do
 			end
 
 			reportStatus(1, currentFieldName)
+			if options.questField or options.gooquest then state.taskTitle = "Quest • " .. tostring(currentFieldName) end
 			goToField()
 
 			if currentFieldName ~= "Mountain Top Field" or not tracked.mondo then
@@ -65003,8 +65012,15 @@ do
 	local uptimeLabel = Home.AddLabel("Uptime: 00:00:00")
 	local serverUptimeLabel = Home.AddLabel("Server Uptime: " .. formatTime(workspace.ServerTime.Value))
 	local taskLabel = Home.AddLabel("Current Task: Idle")
+	taskLabel.Size = UDim2.new(1,0,0,26)
+	taskLabel.TextWrapped = true
+	taskLabel.TextScaled = true
+	local taskFont = Instance.new("UITextSizeConstraint")
+	taskFont.MaxTextSize = 12
+	taskFont.Parent = taskLabel
 	do
 		local segments = {}
+		local history, previousRoot = {}, nil
 		ScreenGui.Destroying:Connect(function()
 			for _, part in ipairs(segments) do part:Destroy() end
 		end)
@@ -65014,9 +65030,11 @@ do
 				local char = localPlayer.Character
 				local h = char and char:FindFirstChildOfClass("Humanoid")
 				local root = h and h.RootPart
-				if cfg.misc.drawRoute and root and h.Health > 0 and h.WalkToPoint ~= Vector3.zero then
+				if previousRoot ~= root or not cfg.misc.drawRoute then table.clear(history) end
+				previousRoot = root
+				if cfg.misc.drawRoute and root and h.Health > 0 then
 					local from = root.Position
-					local function line(to)
+					local function line(to, trail)
 						local length = (to-from).Magnitude
 						if length < 0.15 then return end
 						used += 1
@@ -65029,25 +65047,39 @@ do
 							part.Material = Enum.Material.Neon
 							segments[used] = part
 						end
-						part.Color = used == 1 and Color3.fromRGB(50,255,144) or Color3.fromRGB(0,195,255)
+						part.Color = trail and Color3.fromRGB(107,94,255) or used == 1 and Color3.fromRGB(50,255,144) or Color3.fromRGB(0,195,255)
 						part.Size = Vector3.new(0.18,0.18,length)
 						part.CFrame = CFrame.lookAt((from+to)/2,to)
 						part.Parent = workspace
 						from = to
 					end
 					local path, index = state.routePath, state.routeIndex
-					if path and path[index] and (path[index].Position-h.WalkToPoint).Magnitude < 1 and (from-h.WalkToPoint).Magnitude > 4 then
+					local align = root:FindFirstChildOfClass("AlignPosition")
+					local trip = state.fastRareTrip
+					if trip and trip.destination then
+						line(trip.destination)
+					elseif align and align.Enabled and align.Mode == Enum.PositionAlignmentMode.OneAttachment then
+						line(align.Position)
+					elseif path and path[index] and (path[index].Position-h.WalkToPoint).Magnitude < 1 and (from-h.WalkToPoint).Magnitude > 4 then
 						for i=index, math.min(index+31,#path) do line(path[i].Position) end
-					elseif h.MoveDirection.Magnitude > 0 then
+					elseif h.MoveDirection.Magnitude > 0 and h.WalkToPoint ~= Vector3.zero and h.MoveDirection:Dot(h.WalkToPoint-from)>0 then
 						line(h.WalkToPoint)
 					end
+					from = root.Position
+					local now = os.clock()
+					while history[1] and now-history[1].time>2 do table.remove(history,1) end
+					local lastPoint = history[#history]
+					if lastPoint and (from-lastPoint.pos).Magnitude > 80 then table.clear(history) end
+					if not history[1] or (from-lastPoint.pos).Magnitude >= 1.5 then
+						table.insert(history,{time=now,pos=from})
+					end
+					for i=#history,1,-1 do line(history[i].pos,true) end
 				end
 				if used == 0 then state.routePath = nil end
 				for i=used+1,#segments do segments[i].Parent = nil end
 			end
 		end)
 	end
-	Home.AddHorizontalAlignment()
 	local sessionHoneyLabel = Home.AddLabel("Session Honey: 0?")
 	local honeyPerHourLabel = Home.AddLabel("Honey per Hour: 0?")
 
@@ -65087,6 +65119,16 @@ do
 			uptimeLabel.Text = "Uptime: " .. formatTime(n)
 			serverUptimeLabel.Text = "Server Uptime: " .. formatTime(workspace.ServerTime.Value)
 			local title = state.fasttween and "Fast Tween" or cfg.autofarm.enabled and not state.stop and (state.taskTitle or "Autofarm") or "Idle"
+			local match = state.matchFrame
+			if match and match.Parent and match:IsA("GuiObject") and match.Visible and match.Position.Y.Scale ~= 1 and match:IsDescendantOf(localPlayer.PlayerGui) then
+				title = "Memory Match"
+			else
+				if match and title == "Memory Match" then
+					state.taskTitle = nil
+					title = cfg.autofarm.enabled and "Autofarm" or "Idle"
+				end
+				state.matchFrame = nil
+			end
 			taskLabel.Text = "Current Task: " .. title
 			sessionHoneyLabel.Text = "Session Honey: " .. formatNumber(P)
 			honeyPerHourLabel.Text = "Honey per Hour: " .. formatNumber(H)
@@ -68034,7 +68076,7 @@ input.Text=""; render()
 			do
 				local debug_ = controls.debug
 				local Debug = debug_.AddFolder("Debug")
-				Debug.AddSwitch("Draw Path", nil, "misc", "drawRoute")
+				Debug.AddSwitch("Show Baritone", nil, "misc", "drawRoute", { Tooltip = "Green: target. Cyan: next waypoints. Purple: recent movement." })
 				local antiLagFolder = debug_.AddFolder("Anti Lag", true)
 				local detectedFolder = debug_.AddFolder("Detected Features")
 
