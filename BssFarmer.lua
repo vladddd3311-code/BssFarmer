@@ -65019,150 +65019,87 @@ do
 	taskFont.MaxTextSize = 12
 	taskFont.Parent = taskLabel
 	do
-		local segments = {}
-		local points, nodes, strips = {}, {}, {}
-		local lastRoot, lastTick, visible = nil, 0, 0
-		local function clearTrail()
-			for _, node in ipairs(nodes) do node:Destroy() end
-			table.clear(nodes)
-			table.clear(strips)
-			table.clear(points)
-			lastRoot, visible = nil, 0
-		end
-		local function nodeAt(i)
+		local nodes, beams = {}, {}
+		local visible, lastColor = 0, nil
+		local function node(i)
 			if not nodes[i] then
 				local a = Instance.new("Attachment")
-				a.Name = "AtlasTrailPoint"
+				a.Name = "AtlasRoutePoint"
 				a.Parent = workspace.Terrain
 				nodes[i] = a
 			end
 			return nodes[i]
 		end
-		local function makeStrip(i)
-			local strip = {}
-			for layer = 1,3 do
-				local b = Instance.new("Beam")
-				b.Name = "AtlasRibbon"
-				b.Attachment0, b.Attachment1 = nodeAt(i), nodeAt(i+1)
-				b.FaceCamera = true
-				b.LightEmission = layer == 2 and 0.28 or 0.85
-				b.LightInfluence = 0
-				b.Segments = 4
-				b.Parent = nodes[i]
-				strip[layer] = b
-			end
-			strips[i] = strip
-			return strip
+		local function hideAfter(n)
+			for i=n+1,visible do beams[i].Enabled = false end
+			visible = n
 		end
-		local widths = {8,4.4,1.25}
-		local opacity = {0.26,0.86,0.98}
 		local render = RunService.RenderStepped:Connect(function()
-			local char = localPlayer.Character
-			local root = char and char:FindFirstChild("HumanoidRootPart")
-			local h = char and char:FindFirstChildOfClass("Humanoid")
-			if not cfg.misc.drawRoute or not root or not h or h.Health <= 0 then
-				if lastRoot then clearTrail() end
+			if not cfg.misc.drawRoute then
+				hideAfter(0)
+				state.routePath = nil
 				return
 			end
-			local now = os.clock()
-			local pos = root.Position + Vector3.new(0,0.3,0)
-			if root ~= lastRoot or (points[1] and (pos-points[1].p).Magnitude > 90) then
-				clearTrail()
-				lastRoot = root
-			end
-			nodeAt(1).WorldPosition = pos
-			if now-lastTick < 1/40 then return end
-			lastTick = now
-			while #points > 0 and now-points[#points].t >= 2.4 do table.remove(points) end
-			if not points[1] or (pos-points[1].p).Magnitude >= 1.6 then
-				table.insert(points,1,{p=pos,t=now})
-				if #points > 48 then table.remove(points) end
+			local char = localPlayer.Character
+			local h = char and char:FindFirstChildOfClass("Humanoid")
+			local root = h and h.RootPart
+			if not root or h.Health <= 0 then
+				hideAfter(0)
+				state.routePath = nil
+				return
 			end
 			local tint = taskLabel.TextColor3
-			local length = 0
-			local prev, scale, count = pos, 1, 0
-			for i, sample in ipairs(points) do
-				local delta = prev-sample.p
-				length += delta.Magnitude
-				local fade = math.max(0,1-math.max(length/105,(now-sample.t)/2.4))
-				local a, b = nodeAt(i), nodeAt(i+1)
-				b.WorldPosition = sample.p
-				local after = points[i+1]
-				local tangent = prev-(after and after.p or sample.p)
-				if tangent.Magnitude > 0.01 then b.WorldCFrame = CFrame.lookAt(sample.p, sample.p-tangent)*CFrame.Angles(0,math.pi/2,0) end
-				if i == 1 and delta.Magnitude > 0.01 then a.WorldCFrame = CFrame.lookAt(pos,sample.p)*CFrame.Angles(0,math.pi/2,0) end
-				local strip = strips[i] or makeStrip(i)
-				if strip.tint ~= tint then
-					strip.tint = tint
-					for j, beam in ipairs(strip) do
-						beam.Color = ColorSequence.new(j == 3 and tint:Lerp(Color3.new(1,1,1),0.38) or tint)
-					end
-				end
-				for j, beam in ipairs(strip) do
-					beam.Enabled = true
-					beam.Width0, beam.Width1 = widths[j]*scale, widths[j]*fade
-					beam.CurveSize0, beam.CurveSize1 = delta.Magnitude/3, delta.Magnitude/3
-					beam.Transparency = NumberSequence.new(1-opacity[j]*scale,1-opacity[j]*fade)
-				end
-				prev, scale, count = sample.p, fade, i
-				if fade <= 0 then break end
+			if tint ~= lastColor then
+				lastColor = tint
+				for _, beam in ipairs(beams) do beam.Color = ColorSequence.new(tint) end
 			end
-			for i=count+1,visible do
-				for _, beam in ipairs(strips[i]) do beam.Enabled = false end
+			local from, used = root.Position, 0
+			local function line(to)
+				if (to-from).Magnitude < 0.15 then return end
+				used += 1
+				local beam = beams[used]
+				if not beam then
+					beam = Instance.new("Beam")
+					beam.Name = "AtlasRoute"
+					beam.Attachment0, beam.Attachment1 = node(used), node(used+1)
+					beam.FaceCamera = true
+					beam.Width0, beam.Width1 = 0.075, 0.075
+					beam.LightInfluence = 0
+					beam.LightEmission = 0.25
+					beam.Segments = 1
+					beam.Color = ColorSequence.new(tint)
+					beam.Transparency = NumberSequence.new(0.12)
+					beam.Parent = nodes[used]
+					beams[used] = beam
+				end
+				if used == 1 then nodes[1].WorldPosition = from end
+				nodes[used+1].WorldPosition = to
+				beam.Enabled = true
+				from = to
 			end
-			visible = count
+			local path, index = state.routePath, state.routeIndex
+			local align = root:FindFirstChildOfClass("AlignPosition")
+			local trip = state.fastRareTrip
+			local goal, direction = h.WalkToPoint, h.MoveDirection
+			if trip and trip.destination then
+				line(trip.destination)
+			elseif align and align.Enabled and align.Mode == Enum.PositionAlignmentMode.OneAttachment then
+				line(align.Position)
+			elseif path and path[index] and (path[index].Position-goal).Magnitude < 1 then
+				if (goal-from).Magnitude <= 4 then index += 1 end
+				for i=index, math.min(index+31,#path) do line(path[i].Position) end
+			elseif direction.Magnitude > 0.01 then
+				if goal ~= Vector3.zero and direction:Dot(goal-from)>0 then
+					line(goal)
+				else
+					line(from + direction.Unit*math.clamp(h.WalkSpeed*0.4,5,18))
+				end
+			end
+			hideAfter(used)
 		end)
 		ScreenGui.Destroying:Connect(function()
 			render:Disconnect()
-			clearTrail()
-			for _, part in ipairs(segments) do part:Destroy() end
-		end)
-		threads:Add("AtlasRoute", function()
-			while task.wait(0.08) do
-				local used = 0
-				local char = localPlayer.Character
-				local h = char and char:FindFirstChildOfClass("Humanoid")
-				local root = h and h.RootPart
-				local active = cfg.misc.drawRoute and root and h.Health > 0
-				if active then
-					local tint = taskLabel.TextColor3
-					local from = root.Position
-					local function line(to)
-						local length = (to-from).Magnitude
-						if length < 0.15 then return end
-						used += 1
-						local part = segments[used]
-						if not part then
-							part = Instance.new("Part")
-							part.Name = "AtlasRoute"
-							part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery = true,false,false,false
-							part.CastShadow = false
-							part.Material = Enum.Material.Neon
-							segments[used] = part
-						end
-						part.Color = tint
-						part.Transparency = math.min(0.84,0.44 + used*0.025)
-						part.Size = Vector3.new(0.09,0.09,length)
-						part.CFrame = CFrame.lookAt((from+to)/2,to)
-						part.Parent = workspace
-						from = to
-					end
-					local path, index = state.routePath, state.routeIndex
-					local align = root:FindFirstChildOfClass("AlignPosition")
-					local trip = state.fastRareTrip
-					if trip and trip.destination then
-						line(trip.destination)
-					elseif align and align.Enabled and align.Mode == Enum.PositionAlignmentMode.OneAttachment then
-						line(align.Position)
-					elseif path and path[index] and (path[index].Position-h.WalkToPoint).Magnitude < 1 and (from-h.WalkToPoint).Magnitude > 4 then
-						for i=index, math.min(index+31,#path) do line(path[i].Position) end
-					elseif h.MoveDirection.Magnitude > 0 and h.WalkToPoint ~= Vector3.zero and h.MoveDirection:Dot(h.WalkToPoint-from)>0 then
-						line(h.WalkToPoint)
-					end
-				end
-				if used == 0 then state.routePath = nil end
-				for i=used+1,#segments do segments[i].Parent = nil end
-			end
+			for _, a in ipairs(nodes) do a:Destroy() end
 		end)
 	end
 	local sessionHoneyLabel = Home.AddLabel("Session Honey: 0?")
@@ -68161,7 +68098,7 @@ input.Text=""; render()
 			do
 				local debug_ = controls.debug
 				local Debug = debug_.AddFolder("Debug")
-				Debug.AddSwitch("Show Baritone", nil, "misc", "drawRoute", { Tooltip = "Show the route and a fading trail in your GUI color." })
+				Debug.AddSwitch("Show Baritone", nil, "misc", "drawRoute", { Tooltip = "Show a thin line to the target and upcoming waypoints." })
 				local antiLagFolder = debug_.AddFolder("Anti Lag", true)
 				local detectedFolder = debug_.AddFolder("Detected Features")
 
