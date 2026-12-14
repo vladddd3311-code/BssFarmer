@@ -275,6 +275,7 @@ local cfg = {
 		alwaysConvertBalloon = false,
 		convert6xBubbleBloat = false,
 		useEnzymesBalloon = false,
+		useOilBalloon = false,
 	},
 	combat = {
 		avoidmobs = true,
@@ -1513,6 +1514,7 @@ function ui.modalNumber(input, row, low, high, step)
 end
 do
 	local ru = {
+		["Use Oil For Converting Balloon"]="Использовать Oil при конвертации шара",
 		["Fast Tween To Tokens"]="Быстро к токенам",
 		["Tokens List"]="Токены пчёл",
 		["Enable again within 4 seconds to confirm."]="Для подтверждения включите ещё раз в течение 4 секунд.",
@@ -55950,6 +55952,11 @@ end
 							logger.warn("Debug:", input:pressActivateButton())
 						end
 					end
+			if cfg.convert.useOilBalloon and cfg.convert.convertHiveBalloon and not v124
+				and not buffs.Materials.Oil and getHiveBalloon()
+				and input:pressActivateButton() == "Stop Making Honey" then
+				useItems({ Skip = true, Oil = true })
+			end
 				end)
 
 				if not ok2 and not (result == "return" or string.find(result, "invalid key to 'next'", 1, true)) then
@@ -65722,6 +65729,7 @@ local combinedIconIds = {}
 				end
 
 				convertFolder.AddSwitch("Use Enzymes For Converting Balloon", nil, "convert", "useEnzymesBalloon")
+				convertFolder.AddSwitch("Use Oil For Converting Balloon", nil, "convert", "useOilBalloon")
 				convertFolder.AddSwitch("Reset When Converting", nil, "convert", "resetWhenConverting")
 				guidingStarFolder.AddSwitch("Auto Guiding Star", nil, "autofarm", "autoguidingstar")
 				guidingStarFolder.AddDropdown("Allowed Fields", availableFields, true, nil, "autofarm", "guidingfieldblacklist", { Field = true, Multiple = true, Blacklist = true })
