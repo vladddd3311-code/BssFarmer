@@ -56086,10 +56086,22 @@ local function findPuffshroom(v118, v119, v120)
         local value = ranks[name] or 1
         return value >= threshold and value or 0
     end
+    local function priority(field)
+        if not field then return -1 end
+        if v118 == field.Name then return 2 end
+        return settings.priorityfields and settings.priorityfields[field.Name] and 1 or 0
+    end
+    local currentPriority
+    if v120 then
+        local stem = v119:FindFirstChild("Puffball Stem")
+        if not stem then return true end
+        currentPriority = priority(getFieldAt(stem.Position))
+    end
     local function better(a,b)
         if not b then return true end
+        if a.priofield ~= b.priofield then return a.priofield > b.priofield end
         if rank(a.rarity) ~= rank(b.rarity) then return rank(a.rarity) > rank(b.rarity) end
-        if a.priofield ~= b.priofield then return a.priofield end
+
         if settings.highlvlpriority and a.lvl ~= b.lvl then return a.lvl > b.lvl end
         return a.d < b.d
     end
@@ -56147,13 +56159,16 @@ local function findPuffshroom(v118, v119, v120)
 
 			if not ranks[puffRarity] then puffRarity = "Common" end
             if ranks[puffRarity] < (ranks[settings.rarity] or 1) then continue end
+            if field.Name == "Coconut Field" and not mobCooldown(monsterSpawners.CoconutCrab) then continue end
+            local fieldPriority = priority(field)
             if v120 then
-                if k ~= v119 and rank(puffRarity) > rank(v120) then return true end
+                if k ~= v119 and (fieldPriority > currentPriority or
+                    (fieldPriority == currentPriority and rank(puffRarity) > rank(v120))) then return true end
                 continue
             end
             local candidate = {
                 d = distanceTo(PuffballTop.Position), rarity = puffRarity, lvl = puffLevel, v = k,
-                priofield = not not (v118 == field.Name or settings.priorityfields and settings.priorityfields[field.Name]),
+                priofield = fieldPriority,
             }
             if better(candidate, bestPuffshroom) then bestPuffshroom = candidate end
         end
