@@ -65020,45 +65020,100 @@ do
 	taskFont.Parent = taskLabel
 	do
 		local segments = {}
-		local ribbons, anchors = {}, {}
-		local previousRoot, previousColor
+		local points, nodes, strips = {}, {}, {}
+		local lastRoot, lastTick, visible = nil, 0, 0
 		local function clearTrail()
-			for _, ribbon in ipairs(ribbons) do ribbon:Destroy() end
-			for _, anchor in ipairs(anchors) do anchor:Destroy() end
-			table.clear(ribbons)
-			table.clear(anchors)
-			previousRoot, previousColor = nil, nil
+			for _, node in ipairs(nodes) do node:Destroy() end
+			table.clear(nodes)
+			table.clear(strips)
+			table.clear(points)
+			lastRoot, visible = nil, 0
 		end
-		local function attachTrail(root)
-			previousRoot = root
-			for i, width in ipairs({0.64, 0.16}) do
-				local ribbon = Instance.new("Trail")
-				ribbon.Name = "AtlasRibbon"
-				for _, side in ipairs({-1,1}) do
-					local anchor = Instance.new("Attachment")
-					anchor.Name = "AtlasTrailPoint"
-					anchor.Position = Vector3.new(0,-1.35 + side*width,0.32)
-					anchor.Parent = root
-					table.insert(anchors,anchor)
-					if side == -1 then ribbon.Attachment0 = anchor else ribbon.Attachment1 = anchor end
-				end
-				ribbon.FaceCamera = true
-				ribbon.LightEmission = 0.65
-				ribbon.LightInfluence = 0
-				ribbon.Lifetime = 1.25
-				ribbon.MinLength = 0.08
-				ribbon.MaxLength = 65
-				ribbon.WidthScale = NumberSequence.new({
-					NumberSequenceKeypoint.new(0,1),
-					NumberSequenceKeypoint.new(0.55,0.68),
-					NumberSequenceKeypoint.new(1,0)
-				})
-				ribbon.Transparency = NumberSequence.new(i == 1 and 0.75 or 0.08,1)
-				ribbon.Parent = root
-				table.insert(ribbons,ribbon)
+		local function nodeAt(i)
+			if not nodes[i] then
+				local a = Instance.new("Attachment")
+				a.Name = "AtlasTrailPoint"
+				a.Parent = workspace.Terrain
+				nodes[i] = a
 			end
+			return nodes[i]
 		end
+		local function makeStrip(i)
+			local strip = {}
+			for layer = 1,3 do
+				local b = Instance.new("Beam")
+				b.Name = "AtlasRibbon"
+				b.Attachment0, b.Attachment1 = nodeAt(i), nodeAt(i+1)
+				b.FaceCamera = true
+				b.LightEmission = layer == 2 and 0.28 or 0.85
+				b.LightInfluence = 0
+				b.Segments = 4
+				b.Parent = nodes[i]
+				strip[layer] = b
+			end
+			strips[i] = strip
+			return strip
+		end
+		local widths = {8,4.4,1.25}
+		local opacity = {0.26,0.86,0.98}
+		local render = RunService.RenderStepped:Connect(function()
+			local char = localPlayer.Character
+			local root = char and char:FindFirstChild("HumanoidRootPart")
+			local h = char and char:FindFirstChildOfClass("Humanoid")
+			if not cfg.misc.drawRoute or not root or not h or h.Health <= 0 then
+				if lastRoot then clearTrail() end
+				return
+			end
+			local now = os.clock()
+			local pos = root.Position + Vector3.new(0,0.3,0)
+			if root ~= lastRoot or (points[1] and (pos-points[1].p).Magnitude > 90) then
+				clearTrail()
+				lastRoot = root
+			end
+			nodeAt(1).WorldPosition = pos
+			if now-lastTick < 1/40 then return end
+			lastTick = now
+			while #points > 0 and now-points[#points].t >= 2.4 do table.remove(points) end
+			if not points[1] or (pos-points[1].p).Magnitude >= 1.6 then
+				table.insert(points,1,{p=pos,t=now})
+				if #points > 48 then table.remove(points) end
+			end
+			local tint = taskLabel.TextColor3
+			local length = 0
+			local prev, scale, count = pos, 1, 0
+			for i, sample in ipairs(points) do
+				local delta = prev-sample.p
+				length += delta.Magnitude
+				local fade = math.max(0,1-math.max(length/105,(now-sample.t)/2.4))
+				local a, b = nodeAt(i), nodeAt(i+1)
+				b.WorldPosition = sample.p
+				local after = points[i+1]
+				local tangent = prev-(after and after.p or sample.p)
+				if tangent.Magnitude > 0.01 then b.WorldCFrame = CFrame.lookAt(sample.p, sample.p-tangent)*CFrame.Angles(0,math.pi/2,0) end
+				if i == 1 and delta.Magnitude > 0.01 then a.WorldCFrame = CFrame.lookAt(pos,sample.p)*CFrame.Angles(0,math.pi/2,0) end
+				local strip = strips[i] or makeStrip(i)
+				if strip.tint ~= tint then
+					strip.tint = tint
+					for j, beam in ipairs(strip) do
+						beam.Color = ColorSequence.new(j == 3 and tint:Lerp(Color3.new(1,1,1),0.38) or tint)
+					end
+				end
+				for j, beam in ipairs(strip) do
+					beam.Enabled = true
+					beam.Width0, beam.Width1 = widths[j]*scale, widths[j]*fade
+					beam.CurveSize0, beam.CurveSize1 = delta.Magnitude/3, delta.Magnitude/3
+					beam.Transparency = NumberSequence.new(1-opacity[j]*scale,1-opacity[j]*fade)
+				end
+				prev, scale, count = sample.p, fade, i
+				if fade <= 0 then break end
+			end
+			for i=count+1,visible do
+				for _, beam in ipairs(strips[i]) do beam.Enabled = false end
+			end
+			visible = count
+		end)
 		ScreenGui.Destroying:Connect(function()
+			render:Disconnect()
 			clearTrail()
 			for _, part in ipairs(segments) do part:Destroy() end
 		end)
@@ -65069,14 +65124,8 @@ do
 				local h = char and char:FindFirstChildOfClass("Humanoid")
 				local root = h and h.RootPart
 				local active = cfg.misc.drawRoute and root and h.Health > 0
-				if previousRoot and (previousRoot ~= root or not active) then clearTrail() end
 				if active then
 					local tint = taskLabel.TextColor3
-					if not previousRoot then attachTrail(root) end
-					if previousColor ~= tint then
-						for _, ribbon in ipairs(ribbons) do ribbon.Color = ColorSequence.new(tint) end
-						previousColor = tint
-					end
 					local from = root.Position
 					local function line(to)
 						local length = (to-from).Magnitude
