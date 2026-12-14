@@ -370,6 +370,7 @@ local cfg = {
 		autorejoin2 = false,
 		anonymous = false,
 		mobiletoggle = false,
+		drawRoute = false,
 		console = false,
 		custompatterns = false,
 		farmmultiplefields = false,
@@ -559,6 +560,7 @@ local cfg = {
 		materialsenabled = false,
 		materials = false,
 		stoproundend = false,
+		quitNoVicious = "Off",
 		disableroundend = false,
 		maxround = 15,
 		bestbluefield = false,
@@ -8699,7 +8701,8 @@ do
 			error("return", 0)
 		end
 
-		for _, waypoint in ipairs(path) do
+		for routeIndex, waypoint in ipairs(path) do
+			if cfg.misc.drawRoute then state.routePath, state.routeIndex = path, routeIndex end
 			if not (not state.break1 and getHumanoid().Health ~= 0) then
 				break
 			end
@@ -45235,6 +45238,9 @@ do
 	end
 
 	reportStatus = function(laststatus, lastfield)
+		if laststatus == 1 then state.taskTitle = "Farming " .. tostring(lastfield or "")
+		elseif laststatus == 2 then state.taskTitle = "Converting honey"
+		elseif laststatus == 3 and not (state.taskTitle or ""):find("Puffshroom") then state.taskTitle = "Combat / event" end
 		if not (not cfg.webhook.graph and not cfg.webhook.dashboard or not discord.hourstart) then
 			if not (not laststatus or discord.laststatus == laststatus) then
 				local hourstart = discord.hourstart
@@ -51150,7 +51156,8 @@ end
 				return true
 			end
 
-			for _, waypoint in ipairs(path) do
+			for routeIndex, waypoint in ipairs(path) do
+				if cfg.misc.drawRoute then state.routePath, state.routeIndex = path, routeIndex end
 				if not (not state.break1 and getHumanoid().Health ~= 0) then
 					break
 				end
@@ -51265,7 +51272,8 @@ end
 				return true
 			end
 
-			for _, waypoint in ipairs(path) do
+			for routeIndex, waypoint in ipairs(path) do
+				if cfg.misc.drawRoute then state.routePath, state.routeIndex = path, routeIndex end
 				if not (not state.break1 and getHumanoid().Health ~= 0) then
 					break
 				end
@@ -51597,27 +51605,29 @@ end
 						if speed.Magnitude > 70 then speed = speed.Unit*70 end
 						if not prev or now-prev.time >= 0.04 then samples[mob]={time=now,p=p,v=speed} end
 						options.avoid = options.avoid or {}
-						options.avoid[p] = 21
-						options.avoid[p+speed*0.35] = 18
+						options.avoid[p] = 24
+						options.avoid[p+speed*0.45] = 22
 						table.insert(near, {d=delta, v=speed})
 					end
 				end
 				scan(tracked.cogs)
 				scan(tracked.goldcogs)
+				scan(tracked.partycog or {})
 				if #near == 0 then return end
+				local horizon = 0.45
 				local function clearance(step)
 					local best = math.huge
 					for _, m in ipairs(near) do
-						local rel = m.v*0.36-step
+						local rel = m.v*horizon-step
 						local t = math.clamp(-m.d:Dot(rel)/math.max(0.001,rel:Dot(rel)),0,1)
 						local gap = (m.d+rel*t).Magnitude
 						best = math.min(best, gap)
 					end
 					return best
 				end
-				local stride = math.clamp(h.WalkSpeed*0.36, 4, 24)
+				local stride = math.max(h.WalkSpeed*horizon, 4)
 				local forward = h.MoveDirection*flat*stride
-				if clearance(forward)>16 and clearance(Vector3.zero)>14 then return end
+				if clearance(forward)>22 and clearance(Vector3.zero)>20 then return end
 				local initial = math.huge
 				for _, m in ipairs(near) do initial = math.min(initial, m.d.Magnitude) end
 				local goal, score, safe = nil, -math.huge, false
@@ -51628,16 +51638,17 @@ end
 					local gap = clearance(step)
 					local finish = math.huge
 					for _, m in ipairs(near) do
-						finish = math.min(finish,(m.d+m.v*0.36-step).Magnitude)
+						finish = math.min(finish,(m.d+m.v*horizon-step).Magnitude)
 					end
 					local value = math.min(gap,18)*3 + math.min(finish,30) + forward:Dot(step)/(stride*stride)
-					if (gap >= 9 or gap >= initial-0.1 and finish >= 18) and finish >= 15 then safe = true value += 100 end
+					if (gap >= 16 or gap >= initial-0.1 and finish >= 23) and finish >= 20 then safe = true value += 100 end
 					if value > score then goal, score = pos+step, value end
 				end
-				if not safe and clearance(Vector3.zero)<10 and h.FloorMaterial ~= Enum.Material.Air and now-lastJump>0.7 then
+				if not safe and clearance(Vector3.zero)<15 and h.FloorMaterial ~= Enum.Material.Air and now-lastJump>0.7 then
 					lastJump = now
 					h.Jump = true
 				end
+				state.taskTitle = "Dodging Cogmower"
 				farmMoveTo(goal or pos)
 				return true
 			end
@@ -55872,6 +55883,7 @@ end
 		end
 
 		convertHoney = function()
+			state.taskTitle = "Converting honey"
 			local ok = not cfg.convert.convertHiveBalloon or not getHiveBalloon()
 
 			if ok then
@@ -56217,6 +56229,7 @@ farmPuffshroom = function(v119)
 	if not puffshroom then
 		return
 	end
+	state.taskTitle = "Puffshroom Lv. " .. tostring(puffLevel)
 	local position2 = puffshroom["Puffball Stem"].Position
 	local field = getFieldAt(position2)
 
@@ -61434,11 +61447,13 @@ do
 					local text = rbc.frame.MainFrame.ActiveBeesTxt.Text
 					local now = os.clock()
 					rbc.beeselect = now
+					local choseVicious = v134 and string.find(v134.button.Text1.Text, "Vicious", 1, true)
 					gameApi:Event("RoboBearBeeSelect", v134 and v134.index or 1)
 
 					while not (text ~= rbc.frame.MainFrame.ActiveBeesTxt.Text or not (os.clock() - now < 2)) do
 						RunService.Heartbeat:Wait()
 					end
+					if choseVicious and text ~= rbc.frame.MainFrame.ActiveBeesTxt.Text then rbc.hasVicious = true end
 				end
 
 				if not (not upgradeSelectScreen.Visible or not cfg.rbc.cogupgrades and not cfg.rbc.upgradesenabled) then
@@ -61635,8 +61650,13 @@ do
 			local currentRound = tonumber(string.match(mainFrame.RoundLabel.Text, "%d+")) or 25
 			rbc.disableroundend = nil
 
-			if not cfg.rbc.disableroundend or not (cfg.rbc.maxround <= currentRound) then
-				if not (not cfg.rbc.stoproundend or not (cfg.rbc.maxround < currentRound)) then
+			local limit = tonumber(cfg.rbc.quitNoVicious)
+			local round = tonumber(mainFrame.RoundLabel.Text:match("%d+"))
+			state.taskTitle = "RBC • Round " .. tostring(round or "?")
+			local missing = limit and round and round >= limit and not rbc.hasVicious and rbc.sawFirstRound
+			if round == 1 then rbc.sawFirstRound = true end
+			if missing or not cfg.rbc.disableroundend or not (cfg.rbc.maxround <= currentRound) then
+				if missing or (cfg.rbc.stoproundend and cfg.rbc.maxround < currentRound) then
 					if rbc.starttime then
 						local starttime = rbc.starttime
 						local sinceStartClick = os.clock() - starttime
@@ -62295,6 +62315,7 @@ do
 
 				if rbc.frame.Visible then
 					rbc.disableusedrives = nil
+					rbc.hasVicious, rbc.sawFirstRound = nil, true
 					rbcAmuletCheck()
 				end
 			end
@@ -63956,6 +63977,7 @@ do
 				end
 
 				local n, O = pcall(function()
+					state.taskTitle = "Autofarm"
 					if cfg.rbc.enabled then
 						rbcAmuletCheck()
 					end
@@ -64980,6 +65002,51 @@ do
 	local Home = controls.home.AddFolder("Home")
 	local uptimeLabel = Home.AddLabel("Uptime: 00:00:00")
 	local serverUptimeLabel = Home.AddLabel("Server Uptime: " .. formatTime(workspace.ServerTime.Value))
+	local taskLabel = Home.AddLabel("Current Task: Idle")
+	do
+		local segments = {}
+		ScreenGui.Destroying:Connect(function()
+			for _, part in ipairs(segments) do part:Destroy() end
+		end)
+		threads:Add("AtlasRoute", function()
+			while task.wait(0.08) do
+				local used = 0
+				local char = localPlayer.Character
+				local h = char and char:FindFirstChildOfClass("Humanoid")
+				local root = h and h.RootPart
+				if cfg.misc.drawRoute and root and h.Health > 0 and h.WalkToPoint ~= Vector3.zero then
+					local from = root.Position
+					local function line(to)
+						local length = (to-from).Magnitude
+						if length < 0.15 then return end
+						used += 1
+						local part = segments[used]
+						if not part then
+							part = Instance.new("Part")
+							part.Name = "AtlasRoute"
+							part.Anchored, part.CanCollide, part.CanTouch, part.CanQuery = true,false,false,false
+							part.CastShadow = false
+							part.Material = Enum.Material.Neon
+							segments[used] = part
+						end
+						part.Color = used == 1 and Color3.fromRGB(50,255,144) or Color3.fromRGB(0,195,255)
+						part.Size = Vector3.new(0.18,0.18,length)
+						part.CFrame = CFrame.lookAt((from+to)/2,to)
+						part.Parent = workspace
+						from = to
+					end
+					local path, index = state.routePath, state.routeIndex
+					if path and path[index] and (path[index].Position-h.WalkToPoint).Magnitude < 1 and (from-h.WalkToPoint).Magnitude > 4 then
+						for i=index, math.min(index+31,#path) do line(path[i].Position) end
+					elseif h.MoveDirection.Magnitude > 0 then
+						line(h.WalkToPoint)
+					end
+				end
+				if used == 0 then state.routePath = nil end
+				for i=used+1,#segments do segments[i].Parent = nil end
+			end
+		end)
+	end
 	Home.AddHorizontalAlignment()
 	local sessionHoneyLabel = Home.AddLabel("Session Honey: 0?")
 	local honeyPerHourLabel = Home.AddLabel("Honey per Hour: 0?")
@@ -65019,6 +65086,8 @@ do
 			local H = P / n * 3600
 			uptimeLabel.Text = "Uptime: " .. formatTime(n)
 			serverUptimeLabel.Text = "Server Uptime: " .. formatTime(workspace.ServerTime.Value)
+			local title = state.fasttween and "Fast Tween" or cfg.autofarm.enabled and not state.stop and (state.taskTitle or "Autofarm") or "Idle"
+			taskLabel.Text = "Current Task: " .. title
 			sessionHoneyLabel.Text = "Session Honey: " .. formatNumber(P)
 			honeyPerHourLabel.Text = "Honey per Hour: " .. formatNumber(H)
             checkHour()
@@ -67338,6 +67407,7 @@ local combinedIconIds = {}
 
 				rbcFolder.AddDropdown("Drives To Use", { "Blue", "Red", "White", "Glitched" }, nil, nil, "rbc", "usedrives", { Multiple = true })
 				rbcFolder.AddSwitch("Quit After Round", nil, "rbc", "stoproundend")
+				rbcFolder.AddDropdown("Quit If No Vicious", {"Off","10","15","20"}, nil, nil, "rbc", "quitNoVicious")
 				rbcFolder.AddSwitch("Disable RBC After Round", nil, "rbc", "disableroundend", { Tooltip = "This is useful for when you want to do\nthe next round manually" })
 				rbcFolder.AddSlider("Maximum Round", nil, 4, 25, "rbc", "maxround", { Left = true })
 				rbcFolder.AddSwitch("Auto Buy Robo Pass", nil, "rbc", "buypass")
@@ -67964,6 +68034,7 @@ input.Text=""; render()
 			do
 				local debug_ = controls.debug
 				local Debug = debug_.AddFolder("Debug")
+				Debug.AddSwitch("Draw Path", nil, "misc", "drawRoute")
 				local antiLagFolder = debug_.AddFolder("Anti Lag", true)
 				local detectedFolder = debug_.AddFolder("Detected Features")
 
