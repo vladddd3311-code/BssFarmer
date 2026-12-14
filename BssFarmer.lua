@@ -3031,6 +3031,7 @@ do
 			local clone4 = uiParts.folder:Clone()
 			local textButton = clone4.TextButton
 			local box = clone4.Box
+			box.Visible = false
 			folderApi.Container = box
 			folderApi.Root = clone4
 			box.ChildAdded:Connect(function(row)
@@ -3460,6 +3461,7 @@ do
 				end
 
 				local box2 = clone5.Box
+				box2.Visible = false
 				local objects = box2.Objects
 				local textButton2 = clone5.TextButton
 				local indicator = textButton2.Indicator
@@ -3594,6 +3596,7 @@ do
 							end
 
 							isOpen = false
+							box2.Visible = false
 							objects.CanvasSize = UDim2.new()
 							TweenService:Create(clone5, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(0, options and options.Width or 200, 0, 20) }):Play()
 							TweenService:Create(indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Rotation = isOpen and 90 or -90 }):Play()
@@ -3614,7 +3617,7 @@ do
 								totalHeight += contentHeight > 160 and 160 or contentHeight
 							end
 
-							TweenService:Create(clone4, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(1, 0, 0, v79 + totalHeight) }):Play()
+							if v76 and v79 then TweenService:Create(clone4, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(1, 0, 0, v79 + totalHeight) }):Play() end
 							local previousValue = nil
 
 							if configTable then
@@ -3686,11 +3689,14 @@ do
 
 				dropdownApi.SetVisible = function(visible2)
 					clone5.Visible = visible2
+					if not visible2 and isOpen then dropdownApi.Toggle(false) end
 				end
 
 				dropdownApi.Toggle = function(open)
-					if #objects:GetChildren() - 2 > 0 then
+					open = open and v76 and clone5.Visible and clone4.Visible
+					if not open or #objects:GetChildren() - 2 > 0 then
 						isOpen = open
+						box2.Visible = isOpen
 						local contentHeight = 0
 
 						if not isOpen then
@@ -3728,7 +3734,7 @@ do
 						end
 
 						box2.Size = UDim2.new(1, 0, 1, isOpen and -25 or -20)
-						TweenService:Create(clone4, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(1, 0, 0, v79 + totalHeight) }):Play()
+						if v76 and v79 then TweenService:Create(clone4, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = UDim2.new(1, 0, 0, v79 + totalHeight) }):Play() end
 					end
 				end
 
@@ -4213,6 +4219,11 @@ do
 				box.BackgroundTransparency = visible2 and 0.96 or 1
 				box.ClipsDescendants = not visible2
 				v76 = visible2
+				box.Visible = visible2
+				if not visible2 then
+					for dropdown in pairs(dropdowns) do dropdown.Toggle(false) end
+					table.clear(openDropdownBoxes)
+				end
 				TweenService:Create(clone4, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Size = visible2 and UDim2.new(1, 0, 0, measuredHeight) or UDim2.new(1, 0, 0, 23) }):Play()
 				TweenService:Create(textButton.Indicator, TweenInfo.new(0.08, Enum.EasingStyle.Linear, Enum.EasingDirection.In), { Rotation = visible2 and 90 or 180 }):Play()
 			end
@@ -4249,6 +4260,9 @@ do
 
 			folderApi.SetVisible = function(visible2)
 				clone4.Visible = visible2
+				if not visible2 then
+					for dropdown in pairs(dropdowns) do dropdown.Toggle(false) end
+				end
 			end
 
 			textButton.MouseButton1Click:Connect(function()
