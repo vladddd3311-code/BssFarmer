@@ -64767,6 +64767,16 @@ do
     layout.SortOrder = Enum.SortOrder.LayoutOrder
     layout.Parent = grid
     local records, definitions, ready = {}, {}, false
+    state.dashboardLoot=function()
+        if not ready then return nil end
+        local items={}
+        for name,r in pairs(records) do
+            if type(name)=="string" and #name<=80 and (r.amount or 0)>0 and r.amount<=1e30 then
+                items[name]=r.amount
+            end
+        end
+        return items
+    end
     state.reportLoot=function()
         local top,items={},{}
         for key,r in pairs(records) do
@@ -69212,7 +69222,7 @@ do
     local code, nextPush, pushing = "", 0, false
     local siteURL = "https://31.77.147.180:8443"
     site.AddLabel("Roblox: " .. localPlayer.Name)
-    site.AddLabel("Share inventory and stats every 30s")
+    site.AddLabel("Looted and stats every 10s")
     local linkStatus = site.AddLabel("Not linked")
     local function unlink()
         code = ""
@@ -69222,28 +69232,22 @@ do
         if code == "" or pushing or os.clock() < nextPush then return end
         local token = code
         pushing = true
-        nextPush = os.clock() + 30
+        nextPush = os.clock() + 10
         task.spawn(function()
             local ok, result = pcall(function()
                 local post = request or http_request or (syn and syn.request)
                 if not post then return "HTTP unavailable" end
-                local stock = gameApi:Cache("Eggs")
-                if type(stock) ~= "table" or not next(stock) or not state.reportStats then
+                local looted = state.dashboardLoot and state.dashboardLoot()
+                if not looted or not state.reportStats then
                     nextPush = os.clock() + 5
-                    return "Waiting for inventory"
+                    return "Waiting for Looted"
                 end
                 local report = table.clone(state.reportStats)
                 report.player = localPlayer.Name
                 report.code = token
                 report.honey = formatNumber(localPlayer.CoreStats.Honey.Value)
                 report.planters = state.reportPlanters or ""
-                report.items = {}
-                for name, amount in pairs(stock) do
-                    local count = tonumber(amount)
-                    if type(name) == "string" and #name <= 80 and count and count > 0 and count <= 1e30 then
-                        report.items[name] = count
-                    end
-                end
+                report.looted = looted
                 if code ~= token then return end
                 local res = post({Url=siteURL.."/api/push",Method="POST",
                     Headers={["Content-Type"]="application/json"},Body=HttpService:JSONEncode(report)})
