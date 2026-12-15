@@ -550,6 +550,7 @@ local cfg = {
 		trackmobs = false,
 		precise = false,
 		precisemin = 5,
+        collectPrecise = false,
 		cogupgrades = true,
 		upgradesenabled = false,
 		upgrades = false,
@@ -6548,7 +6549,7 @@ do
 			tracked.marks[n] = true
 		elseif L == "Bubble" and (cfg.autofarm.farmbubbles or cfg.autofarm.autopopstar or cfg.face.bubbles or cfg.face.gbubbles) then
 			tracked.bubbles[n] = true
-		elseif L == "Crosshair" and not state.precise and (cfg.autofarm.farmprecise or cfg.autofarm.farmprecisemark or cfg.convert.standInPrecise or (cfg.rbc.enabled and cfg.rbc.precise)) then
+		elseif L == "Crosshair" and not state.precise and (cfg.autofarm.farmprecise or cfg.autofarm.farmprecisemark or cfg.convert.standInPrecise or (cfg.rbc.enabled and (cfg.rbc.precise or cfg.rbc.collectPrecise))) then
 			tracked.precise[n] = true
 		elseif L == "DustBunnyInstance" and (state.helperMode or cfg.autofarm.farmfuzzbombs) then
 			tracked.fuzzbombs[n] = true
@@ -6723,7 +6724,7 @@ do
 
 	watchStations = function(enable)
 		if not enable or connections:Get("stations") then
-			if not enable and not cfg.autofarm.farmprecise and not cfg.autofarm.farmprecisemark and not cfg.convert.standInPrecise and not (cfg.rbc.enabled and cfg.rbc.precise) then
+			if not enable and not cfg.autofarm.farmprecise and not cfg.autofarm.farmprecisemark and not cfg.convert.standInPrecise and not (cfg.rbc.enabled and (cfg.rbc.precise or cfg.rbc.collectPrecise)) then
 				connections:Cancel("stations")
 				connections:Cancel("stations2")
 			end
@@ -46045,7 +46046,9 @@ end
 
         -- Precision is an in-round preference, never a prerequisite for starting RBC.
         state.rbcPrecisionNeeded = function(round)
-            if not cfg.rbc.enabled or not cfg.rbc.precise or not round or round < (tonumber(cfg.rbc.precisemin) or 1) then return false end
+            if not cfg.rbc.enabled or not round then return false end
+            if cfg.rbc.collectPrecise then return true end
+            if not cfg.rbc.precise or round < (tonumber(cfg.rbc.precisemin) or 1) then return false end
             local buff = buffs.Precision
             return not buff or buff.Text.Text ~= "x10" or buff.Percent.Size.Y.Scale < 0.5
         end
@@ -46059,9 +46062,10 @@ end
 			local bestTarget = nil
 			local flameOverride = nil
 			local autofarm = cfg.autofarm
-            if opts.rbc and not autofarm.farmprecise and state.rbcPrecisionNeeded(state.rbcRound) then
+            if opts.rbc and cfg.rbc.enabled then
                 autofarm = table.clone(autofarm)
-                autofarm.farmprecise = true
+                autofarm.farmprecise = state.rbcPrecisionNeeded(state.rbcRound)
+                autofarm.farmprecisemark = false
             end
 
 			if not (not autofarm.autoxflame or not (not opts.rbc and not opts.nowait and not opts.avoid and not opts.petals and not opts.dupedtokens and not opts.ignorefield and not opts.range and not opts.origin)) then
@@ -61713,7 +61717,7 @@ do
 			local limit = tonumber(cfg.rbc.quitNoVicious)
 			local round = tonumber(mainFrame.RoundLabel.Text:match("%d+"))
 			state.rbcRound = round
-            if cfg.rbc.precise then watchStations(true) end
+            if cfg.rbc.precise or cfg.rbc.collectPrecise then watchStations(true) end
             state.taskTitle = "RBC • Round " .. tostring(round or "?")
 			local missing = limit and round and round >= limit and not rbc.hasVicious and rbc.sawFirstRound
 			if round == 1 then rbc.sawFirstRound = true end
@@ -67512,7 +67516,7 @@ local combinedIconIds = {}
 
 				controls["Auto RBC"] = rbcFolder.AddSwitch("Auto RBC", function(n)
 					watchRbcMobs(n)
-                    if cfg.rbc.precise then watchStations(n) end
+                    if cfg.rbc.precise or cfg.rbc.collectPrecise then watchStations(n) end
                 end, "rbc", "enabled")
 
 				rbcFolder.AddDropdown("Preset", { "Blue", "Red", "White" }, nil, nil, "rbc", "preset")
@@ -67534,7 +67538,8 @@ local combinedIconIds = {}
 				rbcFolder.AddSlider("Maximum Round", nil, 4, 25, "rbc", "maxround", { Left = true })
 				rbcFolder.AddSwitch("Auto Buy Robo Pass", nil, "rbc", "buypass")
 				rbcFolder.AddSlider("Purchase Cooldown (mins)", nil, 0, 120, "rbc", "passcooldown", { Left = true })
-				rbcFolder.AddSwitch("Maintain 10x Precision", function(n) watchStations(n and cfg.rbc.enabled) end, "rbc", "precise", { Tooltip = "Collect Precision on the current RBC field from Minimum Round onward." })
+				rbcFolder.AddSwitch("Collect Precise", function(n) watchStations(n and cfg.rbc.enabled) end, "rbc", "collectPrecise", { Tooltip = "Collect Precise targets every round, even at x10. Overrides Maintain 10x Precision." })
+                rbcFolder.AddSwitch("Maintain 10x Precision", function(n) watchStations(n and cfg.rbc.enabled) end, "rbc", "precise", { Tooltip = "Collect Precision on the current RBC field from Minimum Round onward." })
 				rbcFolder.AddSlider("Minimum Round", nil, 1, 15, "rbc", "precisemin", { Left = true })
 				rbcFolder.AddSwitch("Reroll Bees For Digital", nil, "rbc", "rerollbees")
 				rbcFolder.AddSlider("Maximum Rerolls", nil, 0, 5, "rbc", "rerollbeesmax", { Left = true })
