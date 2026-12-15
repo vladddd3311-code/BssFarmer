@@ -6548,7 +6548,7 @@ do
 			tracked.marks[n] = true
 		elseif L == "Bubble" and (cfg.autofarm.farmbubbles or cfg.autofarm.autopopstar or cfg.face.bubbles or cfg.face.gbubbles) then
 			tracked.bubbles[n] = true
-		elseif L == "Crosshair" and not state.precise and (cfg.autofarm.farmprecise or cfg.autofarm.farmprecisemark or cfg.convert.standInPrecise) then
+		elseif L == "Crosshair" and not state.precise and (cfg.autofarm.farmprecise or cfg.autofarm.farmprecisemark or cfg.convert.standInPrecise or (cfg.rbc.enabled and cfg.rbc.precise)) then
 			tracked.precise[n] = true
 		elseif L == "DustBunnyInstance" and (state.helperMode or cfg.autofarm.farmfuzzbombs) then
 			tracked.fuzzbombs[n] = true
@@ -6723,7 +6723,7 @@ do
 
 	watchStations = function(enable)
 		if not enable or connections:Get("stations") then
-			if not enable and not cfg.autofarm.farmprecise and not cfg.autofarm.farmprecisemark and not cfg.convert.standInPrecise then
+			if not enable and not cfg.autofarm.farmprecise and not cfg.autofarm.farmprecisemark and not cfg.convert.standInPrecise and not (cfg.rbc.enabled and cfg.rbc.precise) then
 				connections:Cancel("stations")
 				connections:Cancel("stations2")
 			end
@@ -46043,6 +46043,12 @@ function tokenSys.collectPetal(petal, opts)
 	return true
 end
 
+        -- Precision is an in-round preference, never a prerequisite for starting RBC.
+        state.rbcPrecisionNeeded = function(round)
+            if not cfg.rbc.enabled or not cfg.rbc.precise or not round or round < (tonumber(cfg.rbc.precisemin) or 1) then return false end
+            local buff = buffs.Precision
+            return not buff or buff.Text.Text ~= "x10" or buff.Percent.Size.Y.Scale < 0.5
+        end
         pickTarget = function(opts)
 			local smiley = prioritySmiley(opts)
 			if smiley then return "Duped Smiley", smiley end
@@ -46053,6 +46059,10 @@ end
 			local bestTarget = nil
 			local flameOverride = nil
 			local autofarm = cfg.autofarm
+            if opts.rbc and not autofarm.farmprecise and state.rbcPrecisionNeeded(state.rbcRound) then
+                autofarm = table.clone(autofarm)
+                autofarm.farmprecise = true
+            end
 
 			if not (not autofarm.autoxflame or not (not opts.rbc and not opts.nowait and not opts.avoid and not opts.petals and not opts.dupedtokens and not opts.ignorefield and not opts.range and not opts.origin)) then
 				for _, child in ipairs(state.passivesgrid:GetChildren()) do
@@ -61200,6 +61210,8 @@ do
 	local rbcAmuletCheck
 
 	rbcAmuletCheck = function()
+        state.rbcRound = nil
+        state.taskTitle = "RBC • Preparing"
 		local rewardsPopUp = localPlayer.PlayerGui.ScreenGui.RewardsPopUp
 
 		if not rbc.frame.Visible and rewardsPopUp.Visible then
@@ -61700,7 +61712,9 @@ do
 
 			local limit = tonumber(cfg.rbc.quitNoVicious)
 			local round = tonumber(mainFrame.RoundLabel.Text:match("%d+"))
-			state.taskTitle = "RBC • Round " .. tostring(round or "?")
+			state.rbcRound = round
+            if cfg.rbc.precise then watchStations(true) end
+            state.taskTitle = "RBC • Round " .. tostring(round or "?")
 			local missing = limit and round and round >= limit and not rbc.hasVicious and rbc.sawFirstRound
 			if round == 1 then rbc.sawFirstRound = true end
 			if missing or not cfg.rbc.disableroundend or not (cfg.rbc.maxround <= currentRound) then
@@ -61963,6 +61977,7 @@ do
 								end
 
 								reportStatus(1, v140.Field)
+                                state.taskTitle = "RBC • Round " .. tostring(round or "?") .. " • " .. tostring(v140.Field)
 								setField(v140.Field)
 								goToField()
 
@@ -62235,44 +62250,7 @@ do
 				end
 			end
 
-			if cfg.rbc.precise then
-				local activeChallenge = gameApi:Cache({ "RoboChallenges", "ActiveChallenge" })
-				local precision = buffs.Precision
-
-				if (cfg.rbc.precisemin == 1 or not (not activeChallenge or not (cfg.rbc.precisemin <= activeChallenge.Round))) and (not precision or precision.Text.Text ~= "x10" or precision.Percent.Size.Y.Scale < 0.5) then
-					logger.log("Maintaining 10x Precision")
-					setField("Rose Field")
-					local now = os.clock()
-
-					while not (not (os.clock() - now < 90) or not (not buffs.Precision or buffs.Precision.Text.Text ~= "x10" or buffs.Precision.Percent.Size.Y.Scale < 0.5)) do
-						if not RunService.Heartbeat:Wait() then
-							break
-						end
-
-						if not cfg.convert.convertHoney and not cfg.convert.convertHiveBalloon or not shouldConvert(true) then
-							reportStatus(1, "Rose Field")
-							goToField()
-
-							if cfg.combat.avoidmobs then
-								getAggroMobs()
-							end
-
-							if not (not cfg.autofarm.autosprinkler or farmState.field == currentField.Name) then
-								farmState:Handle()
-							end
-
-							if cfg.face.shiftlock then
-								input:handleShiftLock(true)
-							end
-
-							farmStep({ nowait = true })
-						elseif shouldConvert() then
-							convertHoney()
-						end
-					end
-				end
-			end
-
+			state.taskTitle = "RBC • Starting"
 			local buyAttempts = 0
 			local cacheData = gameApi:Cache()
 			local Cog = inventory:Get("Cog", true) or 0
@@ -64028,8 +64006,13 @@ do
 				local n, O = pcall(function()
 					state.taskTitle = "Autofarm"
 					if cfg.rbc.enabled then
-						rbcAmuletCheck()
-					end
+                        rbcAmuletCheck()
+                        if cfg.rbc.enabled and (rbc.frame.Visible or (rbc.challenge.Visible and rbc.challenge.Position.X.Scale < 0.9)) then
+                            return
+                        end
+                        state.rbcRound = nil
+                        state.taskTitle = "Autofarm"
+                    end
 
 					closePopups()
 					v127()
@@ -67529,7 +67512,8 @@ local combinedIconIds = {}
 
 				controls["Auto RBC"] = rbcFolder.AddSwitch("Auto RBC", function(n)
 					watchRbcMobs(n)
-				end, "rbc", "enabled")
+                    if cfg.rbc.precise then watchStations(n) end
+                end, "rbc", "enabled")
 
 				rbcFolder.AddDropdown("Preset", { "Blue", "Red", "White" }, nil, nil, "rbc", "preset")
 
@@ -67550,7 +67534,7 @@ local combinedIconIds = {}
 				rbcFolder.AddSlider("Maximum Round", nil, 4, 25, "rbc", "maxround", { Left = true })
 				rbcFolder.AddSwitch("Auto Buy Robo Pass", nil, "rbc", "buypass")
 				rbcFolder.AddSlider("Purchase Cooldown (mins)", nil, 0, 120, "rbc", "passcooldown", { Left = true })
-				rbcFolder.AddSwitch("Maintain 10x Precision", nil, "rbc", "precise")
+				rbcFolder.AddSwitch("Maintain 10x Precision", function(n) watchStations(n and cfg.rbc.enabled) end, "rbc", "precise", { Tooltip = "Collect Precision on the current RBC field from Minimum Round onward." })
 				rbcFolder.AddSlider("Minimum Round", nil, 1, 15, "rbc", "precisemin", { Left = true })
 				rbcFolder.AddSwitch("Reroll Bees For Digital", nil, "rbc", "rerollbees")
 				rbcFolder.AddSlider("Maximum Rerolls", nil, 0, 5, "rbc", "rerollbeesmax", { Left = true })
