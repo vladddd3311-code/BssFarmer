@@ -646,6 +646,7 @@ local cfg = {
 		nectars = false,
 	},
 	webhook = {
+		useDiscord = false, useTelegram = false, periodic = false,
 		enabled = false,
 		url = "",
 		interval = 5,
@@ -6481,6 +6482,7 @@ do
 	end
 
 	connections:Add("disconnect", getService("GuiService").ErrorMessageChanged:Connect(function(kickMessage)
+		if not state.disconnect and cfg.webhook.disconnect and state.sendReport then state.sendReport("disconnect") end
 		local stats = discord.stats
 		stats.Disconnects = stats.Disconnects + 1
 		state.disconnect = true
@@ -64626,6 +64628,7 @@ if name == "Diamond Mask Shop" or name == "Demon Mask Shop" then
 		end
 		table.sort(names)
 		local signature = table.concat(names, " | ")
+		state.reportPlanters = #names>0 and signature or "None detected"
 		if signature == planterSignature then return end
 		planterSignature = signature
 		planterStatus.Text = #names > 0 and ("Your planters: " .. signature) or "Your planters: none detected"
@@ -64763,6 +64766,15 @@ do
     layout.SortOrder = Enum.SortOrder.LayoutOrder
     layout.Parent = grid
     local records, definitions, ready = {}, {}, false
+    state.reportLoot=function()
+        local top,items={},{}
+        for key,r in pairs(records) do
+            if (r.amount or 0)>0 then table.insert(top,{key,r.amount}) end
+        end
+        table.sort(top,function(a,b) return a[2]>b[2] end)
+        for i=1,math.min(8,#top) do table.insert(items,top[i][1].." +"..formatNumber(top[i][2])) end
+        return #items>0 and table.concat(items,", ") or "None"
+    end
     local sources, waiting = {}, {}
     local function imageUrl(value, depth)
         if (depth or 0)>3 then return end
@@ -65139,6 +65151,7 @@ do
 	end
 	local sessionHoneyLabel = Home.AddLabel("Session Honey: 0?")
 	local honeyPerHourLabel = Home.AddLabel("Honey per Hour: 0?")
+    local trend,sampleMinute,sampleHoney,sentAt={},0,0,0
 
 	local hourLabel = Home.AddLabel("Honey This Hour: 0")
     local peakLabel = Home.AddLabel("Peak Honey/sec: 0")
@@ -65192,6 +65205,20 @@ do
             checkHour()
             hourLabel.Text = "Honey This Hour: " .. formatNumber(earned)
             peakLabel.Text = "Peak Honey/sec: " .. formatNumber(peak)
+            local minute=math.floor(n/60)
+            if minute>sampleMinute then
+                table.insert(trend, math.max(0,P-sampleHoney))
+                if #trend>24 then table.remove(trend,1) end
+                sampleMinute,sampleHoney=minute,P
+            end
+            state.reportStats={task=title,uptime=formatTime(n),session=formatNumber(P),
+                rate=formatNumber(H),hour=formatNumber(earned),peak=formatNumber(peak),trend=trend}
+            if not cfg.webhook.periodic then
+                sentAt=n
+            elseif state.sendReport and n-sentAt>=60*math.clamp(tonumber(cfg.webhook.interval) or 5,1,120) then
+                sentAt=n
+                state.sendReport("stats")
+            end
 		end
 	end)
 
@@ -69178,6 +69205,92 @@ Are you sure you want to enable it?]])
 				end
 				detectedFolder.Toggle(true, true)
 			end
+do
+    local panel = controls.config.AddFolder("Notifications")
+    local secrets = {}
+    local function credential(label, key)
+        panel.AddTextBox(label, function(value)
+            secrets[key] = value:match("^%s*(.-)%s*$")
+        end, nil, true, {Clear=true})
+    end
+    panel.AddLabel("Keys stay in this session only.")
+    panel.AddLabel("Sent via soulsbuy.duckdns.org")
+    panel.AddSwitch("Discord", nil, "webhook", "useDiscord")
+    credential("Discord Webhook URL","discord")
+    panel.AddSwitch("Telegram", nil, "webhook", "useTelegram")
+    credential("Bot Token","telegram")
+    credential("Chat ID","chat")
+    panel.AddButton("Clear Keys", function()
+        table.clear(secrets)
+        ui.Notify("Atlas","Notification keys cleared")
+    end)
+    panel.AddSwitch("Periodic Reports",nil,"webhook","periodic")
+    panel.AddSlider("Interval (min)",nil,1,120,"webhook","interval")
+    panel.AddSwitch("Disconnect Alerts",nil,"webhook","disconnect")
+    panel.AddSwitch("Top Loot",nil,"webhook","items")
+    panel.AddSwitch("Nectars",nil,"webhook","nectars")
+    panel.AddSwitch("Planters",nil,"webhook","planters")
+    panel.AddSwitch("Hive Balloon",nil,"webhook","balloon")
+    local status=panel.AddLabel("Ready")
+    status.TextWrapped=true
+    status.Size=UDim2.new(1,0,0,44)
+    local busy=false
+    local function deliver(event)
+        local cfgN=cfg.webhook
+        local payload=table.clone(state.reportStats or {})
+        payload.event=event
+        if cfgN.useDiscord then payload.discord=secrets.discord or "" end
+        if cfgN.useTelegram then
+            payload.telegram=secrets.telegram or ""
+            payload.chat=secrets.chat or ""
+        end
+        if not payload.discord and not payload.telegram then return "Select Discord or Telegram" end
+        local post=request or http_request or (syn and syn.request)
+        if not post then return "HTTP unavailable" end
+        if cfgN.planters then payload.planters=state.reportPlanters or "Unknown" end
+        if cfgN.items and state.reportLoot then payload.loot=state.reportLoot() end
+        if cfgN.nectars then
+            local bars={}
+            for name,bar in pairs(buffs and buffs.Nectar or {}) do
+                table.insert(bars,name.." "..math.round(bar.Size.Y.Scale*100).."%")
+            end
+            table.sort(bars)
+            payload.nectar=#bars>0 and table.concat(bars,", ") or "None"
+        end
+        if cfgN.balloon then
+            payload.balloon="Unknown"
+            pcall(function()
+                local x=localPlayer.SpawnPos.Value.Position.X
+                for _,obj in ipairs(workspace.Balloons.HiveBalloons:GetChildren()) do
+                    local root=obj:FindFirstChild("BalloonRoot")
+                    if root and root.Position.X==x then payload.balloon="Present" return end
+                end
+                payload.balloon="Absent"
+            end)
+        end
+        local res=post({Url="https://soulsbuy.duckdns.org/atlas/v1/report",Method="POST",
+            Headers={["Content-Type"]="application/json"},Body=HttpService:JSONEncode(payload)})
+        if res.StatusCode~=200 then return "Relay HTTP "..tostring(res.StatusCode) end
+        local result=HttpService:JSONDecode(res.Body)
+        local lines={}
+        for _,name in ipairs({"Discord","Telegram"}) do
+            if result[name] then table.insert(lines,name..": "..result[name]) end
+        end
+        return table.concat(lines," / ")
+    end
+    state.sendReport=function(event)
+        if busy and event~="disconnect" then return end
+        busy=true
+        task.spawn(function()
+            local ok,msg=pcall(deliver,event)
+            busy=false
+            status.Text=ok and msg or "Report failed. Check HTTP."
+            if event=="test" then ui.Notify("Atlas",status.Text) end
+        end)
+    end
+    panel.AddButton("Send Test",function() state.sendReport("test") end)
+    panel.Toggle(true,true)
+end
 do
 	local settings = controls.config.AddFolder("Hotbar")
 	local order, lookup = {"None"}, {}
