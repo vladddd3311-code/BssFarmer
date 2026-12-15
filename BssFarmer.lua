@@ -3274,7 +3274,7 @@ do
 
 			folderApi.AddSwitch = function(text, callback, configSource, configKey, options)
 				local switchApi = {}
-                local restricted = tabName ~= "Farming" and tabName ~= "Config" and tabName ~= "Debug"
+                local restricted = tabName ~= "Farming" and tabName ~= "Config" and tabName ~= "Webhook" and tabName ~= "Debug"
 				local clone5 = uiParts.switch:Clone()
 				local switch = clone5.Switch
 				local title2 = switch.Title
@@ -5633,6 +5633,7 @@ do
         minimap = ui.AddTab("Minimap", "rbxassetid://10734950309", false),
 		rbc = ui.AddTab("RBC", "http://www.roblox.com/asset/?id=113324128574355", true),
 	
+		webhook = ui.AddTab("Webhook", "rbxassetid://10723415903", false),
 		config = ui.AddTab("Config", "rbxassetid://10734950309", true),
 		theme = ui.AddTab("Theme", "rbxassetid://10734950309", true),
 		debug = ui.AddTab("Debug", "rbxassetid://10709782845", true),
@@ -69206,20 +69207,22 @@ Are you sure you want to enable it?]])
 				detectedFolder.Toggle(true, true)
 			end
 do
-    local panel = controls.config.AddFolder("Notifications")
+    local dc = controls.webhook.AddFolder("Discord")
+    local tg = controls.webhook.AddFolder("Telegram")
+    local panel = controls.webhook.AddFolder("Reports")
     local secrets = {}
-    local function credential(label, key)
-        panel.AddTextBox(label, function(value)
+    local function credential(folder, label, key)
+        folder.AddTextBox(label, function(value)
             secrets[key] = value:match("^%s*(.-)%s*$")
         end, nil, true, {Clear=true})
     end
-    panel.AddLabel("Keys stay in this session only.")
-    panel.AddLabel("Sent via soulsbuy.duckdns.org")
-    panel.AddSwitch("Discord", nil, "webhook", "useDiscord")
-    credential("Discord Webhook URL","discord")
-    panel.AddSwitch("Telegram", nil, "webhook", "useTelegram")
-    credential("Bot Token","telegram")
-    credential("Chat ID","chat")
+    tg.AddLabel("Keys stay in this session only.")
+    dc.AddLabel("Sent via soulsbuy.duckdns.org")
+    dc.AddSwitch("Discord", nil, "webhook", "useDiscord")
+    credential(dc,"Discord Webhook URL","discord")
+    tg.AddSwitch("Telegram", nil, "webhook", "useTelegram")
+    credential(tg,"Bot Token","telegram")
+    credential(tg,"Chat ID","chat")
     panel.AddButton("Clear Keys", function()
         table.clear(secrets)
         ui.Notify("Atlas","Notification keys cleared")
@@ -69289,6 +69292,8 @@ do
         end)
     end
     panel.AddButton("Send Test",function() state.sendReport("test") end)
+    dc.Toggle(true,true)
+    tg.Toggle(true,true)
     panel.Toggle(true,true)
 end
 do
