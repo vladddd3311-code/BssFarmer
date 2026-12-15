@@ -69220,7 +69220,7 @@ Are you sure you want to enable it?]])
 do
     local site = controls.webhook.AddFolder("Atlas1.3 Webhook")
     local code, nextPush, pushing = "", 0, false
-    local siteURL = "https://31.77.147.180:8443"
+    local siteURL = "https://atlas1-3.duckdns.org"
     site.AddLabel("Roblox: " .. localPlayer.Name)
     site.AddLabel("Looted and stats every 10s")
     local linkStatus = site.AddLabel("Not linked")
@@ -69346,7 +69346,7 @@ do
                 payload.balloon="Absent"
             end)
         end
-        local res=post({Url="https://31.77.147.180:8443/atlas/v1/report",Method="POST",
+        local res=post({Url=siteURL.."/atlas/v1/report",Method="POST",
             Headers={["Content-Type"]="application/json"},Body=HttpService:JSONEncode(payload)})
         if res.StatusCode~=200 then return "Relay HTTP "..tostring(res.StatusCode) end
         local result=HttpService:JSONDecode(res.Body)
