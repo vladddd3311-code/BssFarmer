@@ -65214,6 +65214,7 @@ do
             end
             state.reportStats={task=title,uptime=formatTime(n),session=formatNumber(P),
                 rate=formatNumber(H),hour=formatNumber(earned),peak=formatNumber(peak),trend=trend}
+            if state.syncDashboard then state.syncDashboard() end
             if not cfg.webhook.periodic then
                 sentAt=n
             elseif state.sendReport and n-sentAt>=60*math.clamp(tonumber(cfg.webhook.interval) or 5,1,120) then
@@ -69207,6 +69208,75 @@ Are you sure you want to enable it?]])
 				detectedFolder.Toggle(true, true)
 			end
 do
+    local site = controls.webhook.AddFolder("Atlas1.3 Webhook")
+    local code, nextPush, pushing = "", 0, false
+    local siteURL = "https://31.77.147.180:8443"
+    site.AddLabel("Roblox: " .. localPlayer.Name)
+    site.AddLabel("Share inventory and stats every 30s")
+    local linkStatus = site.AddLabel("Not linked")
+    local function unlink()
+        code = ""
+        linkStatus.Text = "Not linked"
+    end
+    state.syncDashboard = function()
+        if code == "" or pushing or os.clock() < nextPush then return end
+        local token = code
+        pushing = true
+        nextPush = os.clock() + 30
+        task.spawn(function()
+            local ok, result = pcall(function()
+                local post = request or http_request or (syn and syn.request)
+                if not post then return "HTTP unavailable" end
+                local stock = gameApi:Cache("Eggs")
+                if type(stock) ~= "table" or not next(stock) or not state.reportStats then
+                    nextPush = os.clock() + 5
+                    return "Waiting for inventory"
+                end
+                local report = table.clone(state.reportStats)
+                report.player = localPlayer.Name
+                report.code = token
+                report.honey = formatNumber(localPlayer.CoreStats.Honey.Value)
+                report.planters = state.reportPlanters or ""
+                report.items = {}
+                for name, amount in pairs(stock) do
+                    local count = tonumber(amount)
+                    if type(name) == "string" and #name <= 80 and count and count > 0 and count <= 1e30 then
+                        report.items[name] = count
+                    end
+                end
+                if code ~= token then return end
+                local res = post({Url=siteURL.."/api/push",Method="POST",
+                    Headers={["Content-Type"]="application/json"},Body=HttpService:JSONEncode(report)})
+                return tonumber(res.StatusCode)
+            end)
+            pushing = false
+            if code ~= token or not state then return end
+            if ok and result == 200 then
+                linkStatus.Text = "Synced " .. os.date("%H:%M:%S")
+            elseif ok and (result == 403 or result == 409) then
+                code = ""
+                linkStatus.Text = result == 409 and "Wrong Roblox name" or "Invalid or revoked code"
+            else
+                linkStatus.Text = ok and (type(result)=="string" and result or "HTTP "..tostring(result)) or "Sync failed - retrying"
+            end
+        end)
+    end
+    site.AddTextBox("Paste website code",function(value)
+        local key = value:match("^%s*(atlas13_[%w_%-]+)%s*$")
+        if not key or #key ~= 51 then
+            if value:match("%S") then unlink(); linkStatus.Text = "Invalid code format" end
+            return
+        end
+        code, nextPush = key, 0
+        linkStatus.Text = "Connecting..."
+        state.syncDashboard()
+    end,nil,true,{Clear=true})
+    site.AddButton("Copy website URL",function()
+        if setclipboard then setclipboard(siteURL.."/"); ui.Notify("Atlas","Website URL copied") end
+    end)
+    site.AddButton("Disconnect",unlink)
+    site.Toggle(true,true)
+
     local dc = controls.webhook.AddFolder("Discord")
     local tg = controls.webhook.AddFolder("Telegram")
     local panel = controls.webhook.AddFolder("Reports")
@@ -69224,6 +69294,7 @@ do
     credential(tg,"Bot Token","telegram")
     credential(tg,"Chat ID","chat")
     panel.AddButton("Clear Keys", function()
+        unlink()
         table.clear(secrets)
         ui.Notify("Atlas","Notification keys cleared")
     end)
