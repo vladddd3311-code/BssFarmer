@@ -3097,10 +3097,16 @@ do
 							label.TextTruncate = Enum.TextTruncate.None
 							label.TextWrapped = true
 							label.AutomaticSize = Enum.AutomaticSize.None
-							local function resize()
-								if not row.Parent or label.AbsoluteSize.X < 20 then return end
-								local bounds=game:GetService("TextService"):GetTextSize(label.Text,label.TextSize,label.Font,Vector2.new(math.max(1,label.AbsoluteSize.X-5),1000))
-								if label.Size.Y.Offset ~= bounds.Y+4 then label.Size=UDim2.new(1,-reserved-8,0,bounds.Y+4) end
+							local lastWidth, lastText, lastSize, lastFont
+                            local function resize()
+                                if not row.Parent or not label.Parent or label.AbsoluteSize.X < 20 then return end
+                                local width = math.max(1, label.AbsoluteSize.X - 5)
+                                local font = label.Font
+                                if font == Enum.Font.Unknown then font = Enum.Font.GothamBold end
+                                if width == lastWidth and label.Text == lastText and label.TextSize == lastSize and font == lastFont then return end
+                                local bounds = game:GetService("TextService"):GetTextSize(label.Text, label.TextSize, font, Vector2.new(width, 1000))
+                                lastWidth, lastText, lastSize, lastFont = width, label.Text, label.TextSize, font
+                                if label.Size.Y.Offset ~= bounds.Y+4 then label.Size=UDim2.new(1,-reserved-8,0,bounds.Y+4) end
 								local height = math.max(32, math.ceil(bounds.Y) + 12)
 								if row.Size.Y.Offset ~= height then
 									row.Size = UDim2.new(1, -8, 0, height)
@@ -3108,6 +3114,8 @@ do
 								end
 							end
 							label:GetPropertyChangedSignal("Text"):Connect(resize)
+                            label:GetPropertyChangedSignal("TextSize"):Connect(resize)
+                            label:GetPropertyChangedSignal("FontFace"):Connect(resize)
 							label:GetPropertyChangedSignal("AbsoluteSize"):Connect(resize)
 							task.defer(resize)
 						end
@@ -65475,12 +65483,16 @@ do
 				if not n then state.restoreQuestGear() end
 				end, "autofarm", "enabled")
 				controls.Autofarm = idleAutofarmControl
-                _G.BssFarmerIdleBridge = {
+                local idleBridge = {
                     SetIdle = function(enabled)
                         controls["Stop Everything"].Set(not enabled)
                         if enabled then idleAutofarmControl.Set(true) end
                     end,
                 }
+                _G.BssFarmerIdleBridge = idleBridge
+                ScreenGui.Destroying:Connect(function()
+                    if _G.BssFarmerIdleBridge == idleBridge then _G.BssFarmerIdleBridge = nil end
+                end)
 
 
 				controls["Auto Sprinkler"] = Farming.AddSwitch("Auto Sprinkler", function(n)
