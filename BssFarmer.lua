@@ -619,6 +619,7 @@ local cfg = {
 		intwhitelist = false,
 		conversions = 2,
 		prog = false,
+        customPlan=false, buyAvailable=false, purchasePlan="[]",
 		progblender = true,
 		route = false,
 		hiddenstickers = false,
@@ -62516,6 +62517,52 @@ do
 		end
 	end
 
+    state.planCategory = function(group)
+        return ({tools="Collector",sprinklers="Sprinkler",gliders="Parachute",planters="Eggs"})[group] or "Accessory"
+    end
+    state.readPlan = function()
+        local ok, saved = pcall(HttpService.JSONDecode,HttpService,cfg.toys.purchasePlan)
+        local result = {}
+        if ok and type(saved)=="table" then
+            for _,target in ipairs(saved) do
+                if type(target)=="number" and target%1==0 and target>=26 and target<=50 then
+                    table.insert(result,target)
+                elseif type(target)=="string" then
+                    for _,list in pairs(remoteData.items) do
+                        if table.find(list,target) then table.insert(result,target); break end
+                    end
+                end
+            end
+        end
+        return result
+    end
+    state.pendingPlan = function(plan, catalog, playerData, flexible)
+        local out={}
+        local totals=playerData.Totals or {}
+        local purchases=totals.Purchases or {}
+        local slots=25+(purchases.HiveSlots or 0)
+        for _,target in ipairs(plan) do
+            if type(target)=="number" then
+                if slots<target then table.insert(out,{Type="Slots",Data=target}) end
+            else
+                for group,list in pairs(catalog) do
+                    if table.find(list,target) then
+                        local category=state.planCategory(group)
+                        local owned
+                        if category=="Eggs" then
+                            owned=((purchases.Eggs or {})[target] or 0)>0 or ((totals.EggsReceived or {})[target] or 0)>0 or ((playerData.Eggs or {})[target] or 0)>0
+                        else
+                            owned=table.find(playerData[category=="Accessory" and "Accessories" or category.."s"] or {},target)
+                        end
+                        if not owned then table.insert(out,{Type="Purchase",Data=target}) end
+                        break
+                    end
+                end
+            end
+            if not flexible and #out>0 then break end
+        end
+        return out,slots
+    end
 	remoteData = {
 		default = {
 			{
@@ -62837,7 +62884,7 @@ do
 				end
 			end
 
-			if not data or cellCount < data then
+			if not cfg.toys.customPlan and (not data or cellCount < data) then
 				for i = 1, 5 do
 					if not hasEmptyCell then
 						for i2 = 1, 10 do
@@ -62968,7 +63015,37 @@ do
 			local ipairs_2 = ipairs
 			local route2 = cfg.toys.route or progression.default
 
-			for _, routeItem in ipairs_2(route2) do
+			local custom=cfg.toys.customPlan
+            local planVersion=cfg.toys.purchasePlan
+            local slots
+            if custom then
+                local plan=state.readPlan()
+                route2,slots=state.pendingPlan(plan,progression.items,playerData,cfg.toys.buyAvailable)
+                local first=route2[1]
+                controls["Next Item"].Text=first and ("Next: "..(first.Type=="Slots" and "Slots " or "")..first.Data) or (#plan==0 and "Empty plan" or "Plan complete")
+                controls["Hive Slot"].Text="Hive slots: "..slots
+            end
+            local function stillActive()
+                return cfg.toys.prog and cfg.toys.enabled and cfg.toys.customPlan==custom and cfg.toys.purchasePlan==planVersion
+            end
+            for _, routeItem in ipairs_2(route2) do
+                if custom and routeItem.Type=="Slots" then
+                    if state.bees>=25 and slots<routeItem.Data then
+                        local package={Category="HiveSlot",Amount=1}
+                        local price=secureCall(gameApi.ItemPackages.GetCost,package,playerData).Amount
+                        controls["Hive Slot"].Text="Slot "..(slots+1)..": "..formatNumber(price)
+                        if localPlayer.CoreStats.Honey.Value>=price then
+                            goTo(locations.Mountaintop,"Mountaintop")
+                            task.wait(0.25)
+                            if stillActive() then
+                                gameApi:Event("ItemPackageEvent","Purchase",package)
+                                gameApi:CacheUpdate()
+                            end
+                            return
+                        end
+                    end
+                    continue
+                end
 				if not (routeItem.Type ~= "Present" or not (playerData.Eggs.Present > 0)) then
 					local ipairs_3 = ipairs
 					local data2 = type(routeItem.Data) == "table" and routeItem.Data or { routeItem.Data }
@@ -63120,8 +63197,10 @@ do
 							local name = nil
 							local hasPetalBelt = nil
 
-							if itemCategory ~= "Eggs" then
-								local ipairs_3 = ipairs
+							if custom then
+                                -- Exact ownership was checked when building the plan.
+                            elseif itemCategory ~= "Eggs" then
+                                local ipairs_3 = ipairs
 								local inventoryKey = itemCategory == "Accessory" and "Accessories" or itemCategory .. "s"
 
 								for _, ownedItem in ipairs_3(playerData[inventoryKey]) do
@@ -63160,7 +63239,7 @@ do
 								name = "BlueHQ"
 							end
 
-							if not (not name or not ((not ownedIndex or ownedIndex < itemIndex) and (nextItem ~= "Petal Wand" or hasPetalBelt) and (name == "BasicShop" or not ((name ~= "ProShop" or not (state.bees >= 10)) and (name ~= "DiamondMaskShop" or not (state.bees >= 15)) and (name ~= "Mountaintop" or not (state.bees >= 25)) and (name ~= "Petal Shop" or not (state.bees >= 35)) and (name ~= "BlueHQ" or not state.bluehq) and (name ~= "RedHQ" or not state.redhq) and (name ~= "GummyBearShop" or not gooBadgeUnlocked) and (name ~= "LavaShop" or cfg.vars.movement ~= "Tween") and (name ~= "CoconutShop" or not mobCooldown(monsterSpawners.CoconutCrab)) and (name ~= "DapperPlanterShop" or not dapperShopOpen) and (name ~= "BadgeBearersGuild" or not badgeGateOpen) and (name ~= "MasterRoomShop" or not masterRoomOpen))))) then
+							if not (not name or not ((not ownedIndex or ownedIndex < itemIndex) and (custom or nextItem ~= "Petal Wand" or hasPetalBelt) and (name == "BasicShop" or not ((name ~= "ProShop" or not (state.bees >= 10)) and (name ~= "DiamondMaskShop" or not (state.bees >= 15)) and (name ~= "Mountaintop" or not (state.bees >= 25)) and (name ~= "Petal Shop" or not (state.bees >= 35)) and (name ~= "BlueHQ" or not state.bluehq) and (name ~= "RedHQ" or not state.redhq) and (name ~= "GummyBearShop" or not gooBadgeUnlocked) and (name ~= "LavaShop" or cfg.vars.movement ~= "Tween") and (name ~= "CoconutShop" or not mobCooldown(monsterSpawners.CoconutCrab)) and (name ~= "DapperPlanterShop" or not dapperShopOpen) and (name ~= "BadgeBearersGuild" or not badgeGateOpen) and (name ~= "MasterRoomShop" or not masterRoomOpen))))) then
 								local itemPackage = { Type = nextItem, Category = itemCategory }
 
 								if itemCategory == "Eggs" then
@@ -63196,7 +63275,8 @@ do
 										controls["Next Item"].Text = "Next item: " .. nextItem
 									end
 								else
-									logger.log("Purchasing", nextItem)
+									if custom then controls["Next Item"].Text="Buying: "..nextItem end
+                                    logger.log("Purchasing", nextItem)
 									local ok = nil
 
 									for i2 = 1, 4 do
@@ -63219,11 +63299,12 @@ do
 									end
 
 									task.wait(0.25)
-									gameApi:Event("ItemPackageEvent", "Purchase", itemPackage)
-									playerData = gameApi:CacheUpdate()
+									if custom and not stillActive() then return end
+                                    gameApi:Event("ItemPackageEvent", "Purchase", itemPackage)
+                                    playerData = gameApi:CacheUpdate()
 
 									if name == "DapperPlanterShop" then
-										inventory.planters = nil
+                                        inventory.planters = nil
 									end
 
 
@@ -63233,6 +63314,7 @@ do
 										localPlayer.CharacterAdded:Wait()
 										task.wait(1)
 									end
+                                    if custom then return end
 								end
 							end
 						end
@@ -67147,7 +67229,67 @@ local combinedIconIds = {}
 				saveConfig()
 			end, 90)
 
-			local dapperShopFolder = toys.AddFolder("Dapper Bear Shop", true)
+			            do
+                local editor=toys.AddFolder("Custom Progression",true)
+                local selected, cursor, slotGoal = nil,1,35
+                local plan=state.readPlan()
+                editor.AddLabel("Requires Auto Toys + Auto Progression")
+                editor.AddSwitch("Use Custom Plan",nil,"toys","customPlan")
+                editor.AddSwitch("Buy When Possible",nil,"toys","buyAvailable",{Tooltip="Skip locked or expensive goals and try the next one. Off waits for the first unfinished goal."})
+                local status=editor.AddLabel("No goals")
+                local prev=editor.AddLabel("")
+                local current=editor.AddLabel("")
+                local following=editor.AddLabel("")
+                local function draw(save)
+                    cursor=math.clamp(cursor,1,math.max(1,#plan))
+                    local function title(i)
+                        local v=plan[i]
+                        return v and (i..". "..(type(v)=="number" and ("Hive slots: "..v) or v)) or ""
+                    end
+                    status.Text=#plan==0 and "Empty plan • no purchases" or ("Goal "..cursor.." / "..#plan)
+                    prev.Text=title(cursor-1)
+                    current.Text="► "..title(cursor)
+                    following.Text=title(cursor+1)
+                    if save then
+                        cfg.toys.purchasePlan=HttpService:JSONEncode(plan)
+                        remoteData.time=nil
+                        saveConfig()
+                    end
+                end
+                local function add(v)
+                    if not v then ui.Notify("Progression","Choose an item first");return end
+                    cursor=table.find(plan,v) or (#plan+1)
+                    plan[cursor]=v
+                    draw(true)
+                end
+                editor.AddButton("Previous goal",function() cursor-=1;draw() end)
+                editor.AddButton("Next goal",function() cursor+=1;draw() end)
+                local function move(d)
+                    local j=cursor+d
+                    if plan[j] then plan[j],plan[cursor]=plan[cursor],plan[j];cursor=j;draw(true) end
+                end
+                editor.AddButton("Move up",function() move(-1) end)
+                editor.AddButton("Move down",function() move(1) end)
+                editor.AddButton("Remove goal",function() if plan[cursor] then table.remove(plan,cursor);draw(true) end end)
+                local picked=editor.AddLabel("Choose equipment below")
+                editor.AddButton("+ Add selected item",function() add(selected) end)
+                for _,group in ipairs({"tools","backpacks","masks","guards","boots","belts","sprinklers","gliders","planters"}) do
+                    editor.AddDropdown(group:sub(1,1):upper()..group:sub(2),table.clone(remoteData.items[group]),false,function(v)
+                        selected=v
+                        picked.Text=v or "Choose equipment below"
+                    end)
+                end
+                editor.AddLabel("Total hive slots • 26–50")
+                editor.AddTextBox("Target slots",function(v)
+                    local n=tonumber(v)
+                    slotGoal=n and n%1==0 and n>=26 and n<=50 and n or nil
+                    if not slotGoal then ui.Notify("Progression","Enter 26–50") end
+                end,"35",true)
+                editor.AddButton("+ Add slot target",function() if slotGoal then add(slotGoal) else ui.Notify("Progression","Enter 26–50") end end)
+                draw()
+                editor.Toggle(true,true)
+            end
+            local dapperShopFolder = toys.AddFolder("Dapper Bear Shop", true)
 			controls["Auto Beequips"] = dapperShopFolder.AddSwitch("Auto Buy Beequips", nil, "misc", "bqbuy")
 
 			dapperShopFolder.AddModal("Beequips To Buy", {
