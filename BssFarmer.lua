@@ -1268,12 +1268,145 @@ state.webAllowed={
     ["toys.customPlan"]=true,
     ["toys.buyAvailable"]=true,
     ["toys.planCraft"]=true,
+    ["rbc.enabled"]=true,
+    ["autofarm.speedpop"]=true,
+    ["autofarm.speedscorch"]=true,
+    ["autofarm.speedgummy"]=true,
+    ["autofarm.starspeed"]=true,
+    ["autofarm.standscorch"]=true,
+    ["autofarm.precisemin"]=true,
+    ["autofarm.autopopstar"]=true,
+    ["autofarm.scorchingscore"]=true,
+    ["autofarm.xflametokens"]=true,
+    ["autofarm.autogummystar"]=true,
+    ["autofarm.farmcombococonuts"]=true,
+    ["autofarm.combofield"]=true,
+    ["autofarm.comboamount"]=true,
+    ["autofarm.smileyminimumdupes"]=true,
+    ["autofarm.smileytime"]=true,
+    ["autofarm.farmfuzzbombs"]=true,
+    ["autofarm.farmmeteorshowers"]=true,
+    ["autofarm.farmtriangulate"]=true,
+    ["autofarm.ignorehoneytokens"]=true,
+    ["convert.standInPreciseAt"]=true,
+    ["convert.autoHoneyMask"]=true,
+    ["convert.convert6xBubbleBloat"]=true,
+    ["puffshrooms.legendaryuse"]=true,
+    ["puffshrooms.mythicuse"]=true,
+    ["combat.babylove"]=true,
+    ["combat.killtunnelbear"]=true,
+    ["combat.killkingbeetle"]=true,
+    ["combat.avoidmobs"]=true,
+    ["combat.killAphid"]=true,
+    ["combat.killLadybug"]=true,
+    ["combat.killRhinoBeetle"]=true,
+    ["combat.killSpider"]=true,
+    ["combat.killMantis"]=true,
+    ["combat.killScorpion"]=true,
+    ["combat.killWerewolf"]=true,
+    ["combat.killvicious"]=true,
+    ["combat.giftedvicious"]=true,
+    ["combat.viciousmin"]=true,
+    ["combat.viciousmax"]=true,
+    ["combat.windymin"]=true,
+    ["combat.windymax"]=true,
+    ["combat.windylimit"]=true,
+    ["combat.windydaily"]=true,
+    ["combat.killcrab"]=true,
+    ["combat.killmondochick"]=true,
+    ["combat.lootmondo"]=true,
+    ["combat.mondochicktime"]=true,
+    ["combat.mondoprep"]=true,
+    ["combat.mondopreptime"]=true,
+    ["autoquest.pollen"]=true,
+    ["autoquest.goo"]=true,
+    ["autoquest.mobs"]=true,
+    ["autoquest.farmtokens"]=true,
+    ["autoquest.ragetokens"]=true,
+    ["autoquest.memorymatch"]=true,
+    ["autoquest.craft"]=true,
+    ["autoquest.toys"]=true,
+    ["autoquest.tools"]=true,
+    ["autoquest.planters"]=true,
+    ["memorymatch.basic"]=true,
+    ["memorymatch.mega"]=true,
+    ["memorymatch.night"]=true,
+    ["memorymatch.extreme"]=true,
+    ["toys.progblender"]=true,
+    ["rbc.stoproundend"]=true,
+    ["rbc.disableroundend"]=true,
+    ["rbc.maxround"]=true,
+    ["rbc.passcooldown"]=true,
+    ["rbc.precisemin"]=true,
+    ["rbc.rerollbees"]=true,
+    ["rbc.rerollbeesmax"]=true,
+    ["rbc.goldcogmowers"]=true,
+    ["rbc.homepage"]=true,
+    ["rbc.homepagemin"]=true,
+    ["rbc.highestcog"]=true,
+    ["rbc.cogconvert"]=true,
+    ["rbc.highestcogmax"]=true,
+    ["rbc.rerollquests"]=true,
+    ["rbc.rerollmin"]=true,
+    ["rbc.cogupgrades"]=true,
+    ["rbc.upgradesenabled"]=true,
+    ["rbc.rerollupgrades"]=true,
+    ["rbc.rerollupgmax"]=true,
+    ["rbc.mask"]=true,
+    ["rbc.maskround"]=true,
+    ["rbc.tool"]=true,
+    ["rbc.toolround"]=true,
+    ["combat.killwindy"]=true,
+    ["vars.walkspeedenabled"]=true,
+    ["vars.antiglide"]=true,
+    ["vars.walkdynamic"]=true,
+    ["vars.walkspeed"]=true,
+    ["vars.tweenspeed"]=true,
+    ["misc.anonymous"]=true,
+    ["misc.drawRoute"]=true,
+    ["antilag.resourceSaver"]=true,
+    ["antilag.tokens"]=true,
+    ["antilag.honeytokens"]=true,
+    ["antilag.bees"]=true,
+    ["antilag.flowers"]=true,
+    ["antilag.players"]=true,
+    ["planter1.plant"]=true,
+    ["planter1.harvest"]=true,
+    ["planter1.ignoresmoking"]=true,
+    ["planter1.field1"]=true,
+    ["planter1.harvestatpercentage"]=true,
+    ["planter1.harvestat"]=true,
+    ["planter1.harvestaftertime"]=true,
+    ["planter1.timetoharvest"]=true,
+    ["planter2.plant"]=true,
+    ["planter2.harvest"]=true,
+    ["planter2.ignoresmoking"]=true,
+    ["planter2.field1"]=true,
+    ["planter2.harvestatpercentage"]=true,
+    ["planter2.harvestat"]=true,
+    ["planter2.harvestaftertime"]=true,
+    ["planter2.timetoharvest"]=true,
+    ["planter3.plant"]=true,
+    ["planter3.harvest"]=true,
+    ["planter3.ignoresmoking"]=true,
+    ["planter3.field1"]=true,
+    ["planter3.harvestatpercentage"]=true,
+    ["planter3.harvestat"]=true,
+    ["planter3.harvestaftertime"]=true,
+    ["planter3.timetoharvest"]=true,
+    ["planters.useGlitter"]=true,
 }
 state.bindWeb=function(group,key,api,kind,lo,hi)
-    if type(group)~="string" or not key then return end
+    local source=type(group)=="string" and cfg[group] or group
+    if type(group)=="table" then
+        for i=1,3 do
+            if group==cfg.planters.manual["planter"..i] then group="planter"..i;break end
+        end
+    end
+    if type(group)~="string" or type(key)~="string" or not source then return end
     local name=group.."."..key
     if state.webAllowed[name] then
-        state.webControls[name]={api=api,kind=kind,lo=lo,hi=hi,read=function()return cfg[group][key] end}
+        state.webControls[name]={api=api,kind=kind,lo=lo,hi=hi,read=function()return source[key] end}
     end
 end
 state.encodeSettings = function()
@@ -69935,7 +70068,12 @@ do
             if type(v)==c.kind and (c.kind~="string" or availableFields[v]) and
                 (c.kind~="number" or (v%1==0 and v>=c.lo and v<=c.hi)) then values[k]=v end
         end
-        local result=exchange({sync=true,client=id,code=token,actual=values,fields=fields})
+        local zones={}
+        for _,name in ipairs(fields) do
+            local part=workspace.FlowerZones:FindFirstChild(name)
+            if part and part:IsA("BasePart") then zones[name]={math.round(part.Position.X),math.round(part.Position.Z)} end
+        end
+        local result=exchange({sync=true,client=id,code=token,actual=values,fields=fields,zones=zones})
         if closed or not remote or id~=client or code~=token then return end
         if not result or result.client~=id then liveStatus.Text="CFG retrying";return end
         local applied=0
