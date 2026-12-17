@@ -62587,8 +62587,13 @@ do
             return active() and cfg.toys.planHatch and job.hive==state.hive and job==state.newSlot
                 and job.settings==cfg.toys.slotTargets and not threads:Get("Auto Royal Jelly")
         end
+        if threads:Get("Auto Royal Jelly") then
+            controls["Hive Slot"].Text="Pause Auto Royal Jelly"
+            return
+        end
         if not valid() then return finish("Hatching stopped") end
-        local data=gameApi:CacheUpdate()
+        gameApi:CacheUpdate()
+        local data=gameApi:Cache()
         local found=nil
         for _,p in ipairs(job.locked) do
             if not p.cell.CellLocked.Value then
@@ -62611,7 +62616,9 @@ do
             if gameApi:CanBuy(data,nil,pack) then
                 goTo(locations.BasicEggShop,"Basic Egg Shop")
                 task.wait(0.25)
-                if valid() and not beeAt(gameApi:CacheUpdate().Honeycomb) then
+                gameApi:CacheUpdate()
+                local fresh=gameApi:Cache()
+                if valid() and not beeAt(fresh.Honeycomb) and (fresh.Eggs.Basic or 0)<1 then
                     gameApi:Event("ItemPackageEvent","Purchase",pack)
                     gameApi:CacheUpdate()
                 end
@@ -62622,7 +62629,8 @@ do
             goTo(localPlayer.SpawnPos.Value.Position,"Hive")
             task.wait(0.5)
         end
-        data=gameApi:CacheUpdate()
+        gameApi:CacheUpdate()
+        data=gameApi:Cache()
         for attempt=1,10 do
             if not valid() or cell.CellLocked.Value then return finish("Stopped") end
             local bee=beeAt(data.Honeycomb)
@@ -62699,6 +62707,16 @@ do
                 end
             end
             if not flexible and #out>0 then break end
+        end
+        -- A slot can be buried behind an arbitrary number of equipment goals.
+        -- Try it first in flexible mode. The purchase loop skips it if too expensive.
+        if flexible then
+            for i,step in ipairs(out) do
+                if step.Type=="Slots" then
+                    if i>1 then table.insert(out,1,table.remove(out,i)) end
+                    break
+                end
+            end
         end
         return out,slots
     end
@@ -63186,9 +63204,14 @@ do
                             task.wait(0.25)
                             if stillActive() then
                                 local locked=cfg.toys.planHatch and state.lockedSlots()
-                                if locked and #locked~=50-slots then return end
+                                if locked and #locked~=50-slots then
+                                    controls["Hive Slot"].Text="Waiting for hive sync"
+                                    gameApi:CacheUpdate()
+                                    return
+                                end
                                 local target=state.beeChoices(state.slotTargets()[tostring(slots+1)])
-                                if gameApi:Event("ItemPackageEvent","Purchase",package) and locked then
+                                gameApi:Event("ItemPackageEvent","Purchase",package)
+                                if locked then
                                     state.newSlot={slot=slots+1,locked=locked,hive=state.hive,start=os.clock(),used=0,
                                         settings=cfg.toys.slotTargets,limit=cfg.toys.planLimit,
                                         target=#target>0 and target or nil}
@@ -67407,7 +67430,7 @@ local combinedIconIds = {}
                     local data=gameApi:Cache()
                     if not data or not data.Totals then return end
                     local plan=state.readPlan()
-                    local pending,slots=state.pendingPlan(plan,remoteData.items,data,true)
+                    local pending,slots=state.pendingPlan(plan,remoteData.items,data,cfg.toys.buyAvailable)
                     local nextGoal=pending[1]
                     if cfg.toys.customPlan and cfg.toys.buyAvailable and cfg.toys.prog and cfg.toys.enabled
                         and state.purchaseVersion==cfg.toys.purchasePlan then
@@ -67425,7 +67448,7 @@ local combinedIconIds = {}
                     repeat refreshPurchase() until not task.wait(1)
                 end)
                 editor.AddSwitch("Use Custom Plan",nil,"toys","customPlan")
-                editor.AddSwitch("Buy When Possible",nil,"toys","buyAvailable",{Tooltip="Skip locked or expensive goals and try the next one. Off waits for the first unfinished goal."})
+                editor.AddSwitch("Buy When Possible",nil,"toys","buyAvailable",{Tooltip="Try an affordable hive slot first, then equipment. Off follows plan order."})
 
                 editor.AddSwitch("Craft Missing Items",nil,"toys","planCraft",{Tooltip="Use Blender for missing ingredients. No ticket speedups."})
                 editor.AddSwitch("Hatch New Slots",nil,"toys","planHatch",{Tooltip="Buy a Basic Egg if needed. Only newly purchased slots are filled."})
