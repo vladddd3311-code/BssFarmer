@@ -387,7 +387,8 @@ local cfg = {
 	planters = {
 		enabled = false,
 		method = "Manual",
-		manual = {
+        useGlitter=false,
+        manual = {
 			farmfield = false,
 			planter1 = {
 				harvest = false,
@@ -620,6 +621,7 @@ local cfg = {
 		conversions = 2,
 		prog = false,
         customPlan=false, buyAvailable=false, purchasePlan="[]",
+        planCraft=false, planHatch=false, slotTargets="{}", planLimit=100,
 		progblender = true,
 		route = false,
 		hiddenstickers = false,
@@ -52343,7 +52345,33 @@ end
 			farmFor({ loot = true }, planterData.name == "The Planter Of Plenty" and 50 or 40, 4)
 		end
 
-		local function plantMonthly(planterName, fieldName, suffix)
+		local function planterFieldName()
+            local zone=getFieldAt(getRootPart().Position)
+            return zone and zone.Name
+        end
+        local pendingGlitter=setmetatable({},{__mode="k"})
+        local function tryPlanterGlitter()
+            if not cfg.planters.useGlitter or state.stop then return end
+            local field=planterFieldName()
+            for _,p in ipairs(tracked.planters) do
+                if pendingGlitter[p] and os.clock()>=pendingGlitter[p] and p.field==field and field then
+                    if p.percent and p.percent.Value>=1 then pendingGlitter[p]=nil; continue end
+                    pendingGlitter[p]=os.clock()+15
+                    local before=gameApi:Cache().Eggs.Glitter or 0
+                    if before>0 and inventory:Has({Glitter=1},true,true) and planterFieldName()==field
+                        and cfg.planters.useGlitter and inventory:Use("Glitter") then
+                        task.wait(0.6)
+                        gameApi:CacheUpdate()
+                        if (gameApi:Cache().Eggs.Glitter or 0)>=before then return end
+                        pendingGlitter[p]=nil
+                        cache.Materials.glitter={field=field,time=os.time()}
+                        saveConfig(true)
+                    end
+                    return
+                end
+            end
+        end
+        local function plantMonthly(planterName, fieldName, suffix)
 			local ok = not inventory.time[planterName]
 
 			if not ok then
@@ -52357,16 +52385,21 @@ end
 				state.taskTitle = "Planter • Plant"
 				setField(fieldName)
 				goToField()
-				walkTo(position, true)
+				if planterFieldName()~=fieldName or findPlanter(planterName) then return end
 
-				if inventory:Use(planterName) then
+                if inventory:Use(planterName) then
 					local now = os.clock()
 
 					while not findPlanter(planterName) and os.clock() - now < 2 do
 						RunService.Heartbeat:Wait()
 					end
 
-					return true
+					local planted=findPlanter(planterName)
+                    if planted and planted.field==fieldName and cfg.planters.useGlitter then
+                        pendingGlitter[planted]=0
+                        tryPlanterGlitter()
+                    end
+                    return true
 				end
 			end
 		end
@@ -52481,6 +52514,7 @@ end
 		end
 
 		planterRewards = function()
+            tryPlanterGlitter()
 			local busyPlanters = {}
 			local lastcycle = nil
 
@@ -54050,7 +54084,8 @@ end
 			end
 		end
 
-		useBlender = function(recipe, count, speedUp, logPrefix, checkOnly)
+		useBlender = function(recipe, count, speedUp, logPrefix, checkOnly, guard)
+            if guard and not guard() then return end
 			local playerCache = gameApi:Cache()
 			local blenderState = playerCache.BlenderState
 
@@ -54074,6 +54109,7 @@ end
 
 				logger.log("Claiming x" .. blenderState.Count, blenderState.Recipe, "from Blender")
 				goTo(workspace.Toys.Blender.Platform.Position, "Blender")
+                if guard and not guard() then return end
 				gameApi:Event("BlenderCommand", "StopOrder")
 				gameApi:CacheSet("BlenderState", nil)
 				task.wait(1)
@@ -54097,16 +54133,17 @@ end
 				end
 			end
 
-			local v147, v148, v149
 
-			for _, missingIngredient in v147, v148, v149 do
+
+            for _,missingIngredient in ipairs(missingIngredients) do
 				if cfg.toys.progblender then
 					logger.log(logPrefix, "Crafting x" .. count, recipe)
 					logger.log(logPrefix, "Missing x" .. missingIngredient.Amount, missingIngredient.Type)
 				end
 
 				if locations.blender[missingIngredient.Type] then
-					useBlender(missingIngredient.Type, missingIngredient.Amount, speedUp, logPrefix)
+                    local need=missingIngredient.Amount-(playerCache.Eggs[missingIngredient.Type] or 0)
+                    if need>0 then useBlender(missingIngredient.Type,need,speedUp,logPrefix, false, guard) end
 				end
 
 				setTimer("Blender", os.time() + 15)
@@ -54115,6 +54152,7 @@ end
 
 			logger.log(logPrefix, "Crafting x" .. count, recipe)
 			goTo(workspace.Toys.Blender.Platform.Position, "Blender")
+                if guard and not guard() then return end
 			local BlenderCommand = gameApi:Event("BlenderCommand", "PlaceOrder", { Recipe = recipe, Count = count })
 
 			if BlenderCommand then
@@ -62517,6 +62555,100 @@ do
 		end
 	end
 
+    state.planBees={"Bomber","Brave","Bumble","Cool","Hasty","Looker","Rad","Rascal","Stubborn","Bubble","Bucko","Commander","Demo","Exhausted","Fire","Frosty","Honey","Rage","Riley","Shocked","Baby","Carpenter","Demon","Diamond","Lion","Music","Ninja","Shy","Buoyant","Fuzzy","Precise","Spicy","Tadpole","Vector"}
+    state.slotTargets=function()
+        local ok,t=pcall(HttpService.JSONDecode,HttpService,cfg.toys.slotTargets)
+        return ok and type(t)=="table" and t or {}
+    end
+    state.lockedSlots=function()
+        local cells=state.hive.Cells
+        local locked={}
+        for x=1,5 do
+            for y=1,10 do
+                local cell=cells["C"..x..","..y]
+                if cell.CellLocked.Value then table.insert(locked,{cell=cell,x=x,y=y}) end
+            end
+        end
+        return locked
+    end
+    state.fillNewSlot=function(job,active)
+        local function finish(reason)
+            state.newSlot=nil
+            ui.Notify("Slot "..job.slot,reason)
+        end
+        local function valid()
+            return active() and cfg.toys.planHatch and job.hive==state.hive and job==state.newSlot
+                and job.settings==cfg.toys.slotTargets and not threads:Get("Auto Royal Jelly")
+        end
+        if not valid() then return finish("Hatching stopped") end
+        local data=gameApi:CacheUpdate()
+        local found=nil
+        for _,p in ipairs(job.locked) do
+            if not p.cell.CellLocked.Value then
+                if found then return finish("Multiple slots changed") end
+                found=p
+            end
+        end
+        if not found or 25+(data.Totals.Purchases.HiveSlots or 0)~=job.slot then
+            if os.clock()-job.start>20 then finish("Slot purchase unconfirmed") end
+            return
+        end
+        local function beeAt(comb)
+            return (comb["x"..found.x] or {})["y"..found.y]
+        end
+        local cell=found.cell
+        local label=controls["Hive Slot"]
+        if not job.last and not beeAt(data.Honeycomb) and (data.Eggs.Basic or 0)<1 then
+            label.Text="Waiting for Basic Egg"
+            local pack={Category="Eggs",Type="Basic",Amount=1}
+            if gameApi:CanBuy(data,nil,pack) then
+                goTo(locations.BasicEggShop,"Basic Egg Shop")
+                task.wait(0.25)
+                if valid() and not beeAt(gameApi:CacheUpdate().Honeycomb) then
+                    gameApi:Event("ItemPackageEvent","Purchase",pack)
+                    gameApi:CacheUpdate()
+                end
+            end
+            return
+        end
+        if distanceTo(localPlayer.SpawnPos.Value.Position,true)>9 then
+            goTo(localPlayer.SpawnPos.Value.Position,"Hive")
+            task.wait(0.5)
+        end
+        data=gameApi:CacheUpdate()
+        for attempt=1,10 do
+            if not valid() or cell.CellLocked.Value then return finish("Stopped") end
+            local bee=beeAt(data.Honeycomb)
+            local egg="Basic"
+            if job.last then
+                if not bee or bee.Type~=job.last then return finish("Bee changed") end
+                if not job.target or bee.Type==job.target then return finish(bee.Type.." Bee") end
+                local index=table.find(state.planBees,bee.Type)
+                if table.find(bee.Traits or {},"Gifted") or bee.Gifted or bee.IsGifted or cell:FindFirstChild("GiftedCell") or
+                    (bee.Type~="Basic" and (not index or index>=table.find(state.planBees,"Buoyant"))) then
+                    return finish("Protected "..bee.Type.." Bee")
+                end
+                if cell.CellType.Value~=bee.Type.."Bee" then return end
+                if job.used>=math.min(job.limit,cfg.toys.planLimit) then return finish("Royal Jelly limit reached") end
+                if (data.Eggs.RoyalJelly or 0)<1 then label.Text="Waiting for Royal Jelly"; return end
+                egg="RoyalJelly"
+                job.used+=1
+            elseif bee or cell:FindFirstChild("Faceplate") then
+                return finish("Slot already occupied")
+            end
+            label.Text="Slot "..job.slot.." • "..(job.target or "Hatch").." • "..job.used
+            local left,ok,comb,seen,uses=gameApi:Event("ConstructHiveCellFromEgg",found.x,found.y,egg,1,false)
+            if not ok or not comb or not beeAt(comb) then return finish("Unconfirmed "..egg) end
+            gameApi:CacheSet({"Eggs",egg},left)
+            gameApi:CacheSet("Honeycomb",comb)
+            gameApi:CacheSet("DiscoveredBees",seen)
+            gameApi:CacheSet({"Totals","EggUses"},uses)
+            job.last=beeAt(comb).Type
+            if not job.target or job.last==job.target then return finish(job.last.." Bee") end
+            task.wait(0.4)
+            data=gameApi:Cache()
+        end
+    end
     state.planCategory = function(group)
         return ({tools="Collector",sprinklers="Sprinkler",gliders="Parachute",planters="Eggs"})[group] or "Accessory"
     end
@@ -63021,12 +63153,17 @@ do
             if custom then
                 local plan=state.readPlan()
                 route2,slots=state.pendingPlan(plan,progression.items,playerData,cfg.toys.buyAvailable)
+                for _,step in ipairs(route2) do step.Craft=cfg.toys.planCraft end
                 local first=route2[1]
                 controls["Next Item"].Text=first and ("Next: "..(first.Type=="Slots" and "Slots " or "")..first.Data) or (#plan==0 and "Empty plan" or "Plan complete")
                 controls["Hive Slot"].Text="Hive slots: "..slots
             end
             local function stillActive()
                 return cfg.toys.prog and cfg.toys.enabled and cfg.toys.customPlan==custom and cfg.toys.purchasePlan==planVersion
+            end
+            if state.newSlot then
+                if custom then return state.fillNewSlot(state.newSlot,stillActive) end
+                state.newSlot=nil
             end
             for _, routeItem in ipairs_2(route2) do
                 if custom and routeItem.Type=="Slots" then
@@ -63038,7 +63175,14 @@ do
                             goTo(locations.Mountaintop,"Mountaintop")
                             task.wait(0.25)
                             if stillActive() then
-                                gameApi:Event("ItemPackageEvent","Purchase",package)
+                                local locked=cfg.toys.planHatch and state.lockedSlots()
+                                if locked and #locked~=50-slots then return end
+                                local target=state.slotTargets()[tostring(slots+1)]
+                                if gameApi:Event("ItemPackageEvent","Purchase",package) and locked then
+                                    state.newSlot={slot=slots+1,locked=locked,hive=state.hive,start=os.clock(),used=0,
+                                        settings=cfg.toys.slotTargets,limit=cfg.toys.planLimit,
+                                        target=table.find(state.planBees,target) and target or nil}
+                                end
                                 gameApi:CacheUpdate()
                             end
                             return
@@ -63497,6 +63641,13 @@ do
 				if not ok and err ~= "return" then logger.warn("Star Amulet upgrade:", err) end
 			end
 
+            if custom then
+                if not cfg.toys.planCraft or not stillActive() or not badgeGateOpen then return end
+                if playerData.BlenderState then
+                    useBlender(nil,nil,nil,nil,true,function() return stillActive() and cfg.toys.planCraft end)
+                    return
+                end
+            end
 			if not badgeGateOpen then
 			else
 				local ok = not getTimer("Blender")
@@ -63519,7 +63670,11 @@ do
 								logger.log("Auto Progression (" .. blenderItem.Item .. "):", "Missing x" .. blenderItem.Cost.Amount - (playerData.Eggs[type_] or 0), type_)
 							end
 						else
-							useBlender(type_, blenderItem.Cost.Amount - (playerData.Eggs[type_] or 0), blenderItem.Tickets, blenderItem.Item .. ":")
+                            local need=blenderItem.Cost.Amount-(playerData.Eggs[type_] or 0)
+                            if need>0 then
+                                useBlender(type_,need,blenderItem.Tickets,blenderItem.Item..":",false,
+                                    custom and function() return stillActive() and cfg.toys.planCraft end or nil)
+                            end
 						end
 					end
 				else
@@ -66554,7 +66709,8 @@ local combinedIconIds = {}
 				local planterFolders = {}
 				local cycleFolders = {}
 				local Nectar = nil
-				controls["Auto Planters"] = Planters.AddSwitch("Auto Planters", nil, "planters", "enabled")
+				Planters.AddSwitch("Auto Use Glitter",nil,"planters","useGlitter",{Tooltip="Once per new Atlas planting, while on its field."})
+                controls["Auto Planters"] = Planters.AddSwitch("Auto Planters", nil, "planters", "enabled")
 
 				Planters.AddDropdown("Method", { "Manual", "Nectar", "Cycles" }, nil, function(n)
 					if Nectar then
@@ -67231,62 +67387,144 @@ local combinedIconIds = {}
 
 			            do
                 local editor=toys.AddFolder("Custom Progression",true)
-                local selected, cursor, slotGoal = nil,1,35
-                local plan=state.readPlan()
+
+
                 editor.AddLabel("Requires Auto Toys + Auto Progression")
                 editor.AddSwitch("Use Custom Plan",nil,"toys","customPlan")
                 editor.AddSwitch("Buy When Possible",nil,"toys","buyAvailable",{Tooltip="Skip locked or expensive goals and try the next one. Off waits for the first unfinished goal."})
-                local status=editor.AddLabel("No goals")
-                local prev=editor.AddLabel("")
-                local current=editor.AddLabel("")
-                local following=editor.AddLabel("")
-                local function draw(save)
-                    cursor=math.clamp(cursor,1,math.max(1,#plan))
-                    local function title(i)
-                        local v=plan[i]
-                        return v and (i..". "..(type(v)=="number" and ("Hive slots: "..v) or v)) or ""
+
+                editor.AddSwitch("Craft Missing Items",nil,"toys","planCraft",{Tooltip="Use Blender for missing ingredients. No ticket speedups."})
+                editor.AddSwitch("Hatch New Slots",nil,"toys","planHatch",{Tooltip="Buy a Basic Egg if needed. Only newly purchased slots are filled."})
+                editor.AddSlider("Jelly per slot",nil,1,10000,"toys","planLimit")
+                editor.AddButton("Configure Progression",function()
+                    local plan,targets=state.readPlan(),state.slotTargets()
+                    local cyan=Color3.fromRGB(54,245,255)
+                    local dark=Color3.fromRGB(15,24,39)
+                    local function widget(kind,parent,x,y,w,h,title)
+                        local o=Instance.new(kind)
+                        o.Position=UDim2.fromOffset(x,y)
+                        o.Size=UDim2.fromOffset(w,h)
+                        o.BackgroundColor3=dark
+                        o.BorderSizePixel=0
+                        o.ZIndex=parent==ScreenGui and 200 or parent.ZIndex+1
+                        if title then
+                            o.Font=Enum.Font.GothamBold
+                            o.TextSize=13
+                            o.TextColor3=Color3.new(1,1,1)
+                            o.Text=title
+                        end
+                        Instance.new("UICorner",o).CornerRadius=UDim.new(0,6)
+                        o.Parent=parent
+                        return o
                     end
-                    status.Text=#plan==0 and "Empty plan • no purchases" or ("Goal "..cursor.." / "..#plan)
-                    prev.Text=title(cursor-1)
-                    current.Text="► "..title(cursor)
-                    following.Text=title(cursor+1)
-                    if save then
+                    local shade=widget("TextButton",ScreenGui,0,0,0,0,"")
+                    shade.Size=UDim2.fromScale(1,1)
+                    shade.BackgroundTransparency=0.4
+                    shade.AutoButtonColor=false
+                    local panel=widget("Frame",shade,0,0,356,484)
+                    panel.Active=true
+                    panel.BackgroundColor3=Color3.fromRGB(5,9,16)
+                    panel.AnchorPoint=Vector2.new(.5,.5)
+                    panel.Position=UDim2.fromScale(.5,.5)
+                    local scale=Instance.new("UIScale",panel)
+                    scale.Scale=math.min(1,ScreenGui.AbsoluteSize.X/365,ScreenGui.AbsoluteSize.Y/500)
+                    local header=widget("TextLabel",panel,10,10,290,32,"Progression")
+                    header.TextColor3=cyan
+                    local search=widget("TextBox",panel,10,50,336,32,"")
+                    search.PlaceholderText="Search equipment, slots or bees"
+                    search.ClearTextOnFocus=false
+                    local list=widget("ScrollingFrame",panel,10,92,336,340)
+                    list.ScrollBarThickness=4
+                    list.ScrollBarImageColor3=cyan
+                    list.BackgroundTransparency=1
+                    local picking,ordered,offset=nil,false,0
+                    local render
+                    local function save()
                         cfg.toys.purchasePlan=HttpService:JSONEncode(plan)
+                        cfg.toys.slotTargets=HttpService:JSONEncode(targets)
                         remoteData.time=nil
                         saveConfig()
+                        render()
                     end
-                end
-                local function add(v)
-                    if not v then ui.Notify("Progression","Choose an item first");return end
-                    cursor=table.find(plan,v) or (#plan+1)
-                    plan[cursor]=v
-                    draw(true)
-                end
-                editor.AddButton("Previous goal",function() cursor-=1;draw() end)
-                editor.AddButton("Next goal",function() cursor+=1;draw() end)
-                local function move(d)
-                    local j=cursor+d
-                    if plan[j] then plan[j],plan[cursor]=plan[cursor],plan[j];cursor=j;draw(true) end
-                end
-                editor.AddButton("Move up",function() move(-1) end)
-                editor.AddButton("Move down",function() move(1) end)
-                editor.AddButton("Remove goal",function() if plan[cursor] then table.remove(plan,cursor);draw(true) end end)
-                local picked=editor.AddLabel("Choose equipment below")
-                editor.AddButton("+ Add selected item",function() add(selected) end)
-                for _,group in ipairs({"tools","backpacks","masks","guards","boots","belts","sprinklers","gliders","planters"}) do
-                    editor.AddDropdown(group:sub(1,1):upper()..group:sub(2),table.clone(remoteData.items[group]),false,function(v)
-                        selected=v
-                        picked.Text=v or "Choose equipment below"
-                    end)
-                end
-                editor.AddLabel("Total hive slots • 26–50")
-                editor.AddTextBox("Target slots",function(v)
-                    local n=tonumber(v)
-                    slotGoal=n and n%1==0 and n>=26 and n<=50 and n or nil
-                    if not slotGoal then ui.Notify("Progression","Enter 26–50") end
-                end,"35",true)
-                editor.AddButton("+ Add slot target",function() if slotGoal then add(slotGoal) else ui.Notify("Progression","Enter 26–50") end end)
-                draw()
+                    local function page(slot,queue,pos)
+                        picking,ordered=slot,queue
+                        search.Text=""
+                        render()
+                        list.CanvasPosition=Vector2.new(0,pos or 0)
+                    end
+                    widget("TextButton",panel,308,10,38,32,"X").Activated:Connect(function() shade:Destroy() end)
+                    widget("TextButton",panel,10,440,108,32,"Equipment").Activated:Connect(function() page(nil,false) end)
+                    widget("TextButton",panel,124,440,108,32,"Hive slots").Activated:Connect(function() page(false,false) end)
+                    widget("TextButton",panel,238,440,108,32,"My plan").Activated:Connect(function() page(nil,true) end)
+                    render=function()
+                        list:ClearAllChildren()
+                        local y=0
+                        local query=search.Text:lower()
+                        header.Text=picking and ("Slot "..picking.." • Target bee") or ordered and ("My plan • "..#plan) or picking==false and "Hive slots • select total & bee" or "Equipment • select to add"
+                        local function row(name,width,fn)
+                            local b=widget("TextButton",list,0,y,width,32,name)
+                            b.Activated:Connect(fn)
+                            return b
+                        end
+                        local function goal(v,group)
+                            local slot=type(v)=="number"
+                            local title=slot and ("Slot "..v) or v
+                            local target=targets[tostring(v)] or "Hatch only"
+                            if not (group.." "..title..(slot and " "..target or "")):lower():find(query,1,true) then return end
+                            local i=table.find(plan,v)
+                            local b=row((i and "  ["..i.."]  " or "  [  ]  ")..title,ordered and 248 or slot and 162 or 326,function()
+                                if i then
+                                    table.remove(plan,i)
+                                    if slot then targets[tostring(v)]=nil end
+                                else table.insert(plan,v) end
+                                save()
+                            end)
+                            b.TextXAlignment=Enum.TextXAlignment.Left
+                            if i then b.TextColor3=cyan end
+                            if ordered then
+                                for _,d in ipairs({-1,1}) do
+                                    row(d==-1 and "↑" or "↓",35,function()
+                                        if plan[i+d] then plan[i],plan[i+d]=plan[i+d],plan[i];save() end
+                                    end).Position=UDim2.fromOffset(d==-1 and 252 or 291,y)
+                                end
+                            elseif slot then
+                                row(target.."  ›",158,function() offset=list.CanvasPosition.Y;page(v,false) end).Position=UDim2.fromOffset(168,y)
+                            end
+                            y+=37
+                        end
+                        if picking then
+                            local function option(name,value)
+                                if not name:lower():find(query,1,true) then return end
+                                row(name,326,function()
+                                    targets[tostring(picking)]=value
+                                    if not table.find(plan,picking) then table.insert(plan,picking) end
+                                    save()
+                                    page(false,false,offset)
+                                end)
+                                y+=37
+                            end
+                            option("Hatch only • no jelly",nil)
+                            for _,bee in ipairs(state.planBees) do option(bee.." Bee",bee) end
+                        elseif ordered then
+                            for _,v in ipairs(plan) do goal(v,"") end
+                        elseif picking==false then
+                            for n=26,50 do goal(n,"Hive") end
+                        else
+                            for _,group in ipairs({"tools","backpacks","masks","guards","boots","belts","sprinklers","gliders","planters"}) do
+                                local start=y
+                                y+=28
+                                for _,v in ipairs(remoteData.items[group]) do goal(v,group) end
+                                if y==start+28 then y=start else
+                                    widget("TextLabel",list,0,start,326,24,group:upper()).TextColor3=cyan
+                                end
+                            end
+                        end
+                        if y==0 then widget("TextLabel",list,0,0,326,32,"No entries") end
+                        list.CanvasSize=UDim2.fromOffset(0,y)
+                    end
+                    search:GetPropertyChangedSignal("Text"):Connect(render)
+                    render()
+                end)
                 editor.Toggle(true,true)
             end
             local dapperShopFolder = toys.AddFolder("Dapper Bear Shop", true)
