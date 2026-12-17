@@ -62556,6 +62556,13 @@ do
 	end
 
     state.planBees={"Bomber","Brave","Bumble","Cool","Hasty","Looker","Rad","Rascal","Stubborn","Bubble","Bucko","Commander","Demo","Exhausted","Fire","Frosty","Honey","Rage","Riley","Shocked","Baby","Carpenter","Demon","Diamond","Lion","Music","Ninja","Shy","Buoyant","Fuzzy","Precise","Spicy","Tadpole","Vector"}
+    state.beeChoices=function(saved)
+        local choices={}
+        for _,name in ipairs(type(saved)=="table" and saved or {saved}) do
+            if table.find(state.planBees,name) and not table.find(choices,name) then table.insert(choices,name) end
+        end
+        return choices
+    end
     state.slotTargets=function()
         local ok,t=pcall(HttpService.JSONDecode,HttpService,cfg.toys.slotTargets)
         return ok and type(t)=="table" and t or {}
@@ -62622,7 +62629,7 @@ do
             local egg="Basic"
             if job.last then
                 if not bee or bee.Type~=job.last then return finish("Bee changed") end
-                if not job.target or bee.Type==job.target then return finish(bee.Type.." Bee") end
+                if not job.target or table.find(job.target,bee.Type) then return finish(bee.Type.." Bee") end
                 local index=table.find(state.planBees,bee.Type)
                 if table.find(bee.Traits or {},"Gifted") or bee.Gifted or bee.IsGifted or cell:FindFirstChild("GiftedCell") or
                     (bee.Type~="Basic" and (not index or index>=table.find(state.planBees,"Buoyant"))) then
@@ -62636,7 +62643,7 @@ do
             elseif bee or cell:FindFirstChild("Faceplate") then
                 return finish("Slot already occupied")
             end
-            label.Text="Slot "..job.slot.." • "..(job.target or "Hatch").." • "..job.used
+            label.Text="Slot "..job.slot.." • "..(job.target and (#job.target.." targets") or "Hatch").." • "..job.used
             local left,ok,comb,seen,uses=gameApi:Event("ConstructHiveCellFromEgg",found.x,found.y,egg,1,false)
             if not ok or not comb or not beeAt(comb) then return finish("Unconfirmed "..egg) end
             gameApi:CacheSet({"Eggs",egg},left)
@@ -62644,7 +62651,7 @@ do
             gameApi:CacheSet("DiscoveredBees",seen)
             gameApi:CacheSet({"Totals","EggUses"},uses)
             job.last=beeAt(comb).Type
-            if not job.target or job.last==job.target then return finish(job.last.." Bee") end
+            if not job.target or table.find(job.target,job.last) then return finish(job.last.." Bee") end
             task.wait(0.4)
             data=gameApi:Cache()
         end
@@ -63177,11 +63184,11 @@ do
                             if stillActive() then
                                 local locked=cfg.toys.planHatch and state.lockedSlots()
                                 if locked and #locked~=50-slots then return end
-                                local target=state.slotTargets()[tostring(slots+1)]
+                                local target=state.beeChoices(state.slotTargets()[tostring(slots+1)])
                                 if gameApi:Event("ItemPackageEvent","Purchase",package) and locked then
                                     state.newSlot={slot=slots+1,locked=locked,hive=state.hive,start=os.clock(),used=0,
                                         settings=cfg.toys.slotTargets,limit=cfg.toys.planLimit,
-                                        target=table.find(state.planBees,target) and target or nil}
+                                        target=#target>0 and target or nil}
                                 end
                                 gameApi:CacheUpdate()
                             end
@@ -67454,13 +67461,16 @@ local combinedIconIds = {}
                     end
                     widget("TextButton",panel,308,10,38,32,"X").Activated:Connect(function() shade:Destroy() end)
                     widget("TextButton",panel,10,440,108,32,"Equipment").Activated:Connect(function() page(nil,false) end)
-                    widget("TextButton",panel,124,440,108,32,"Hive slots").Activated:Connect(function() page(false,false) end)
+                    local slotsButton=widget("TextButton",panel,124,440,108,32,"Hive slots")
+                    slotsButton.Activated:Connect(function() page(false,false,picking and offset or 0) end)
                     widget("TextButton",panel,238,440,108,32,"My plan").Activated:Connect(function() page(nil,true) end)
                     render=function()
                         list:ClearAllChildren()
                         local y=0
                         local query=search.Text:lower()
-                        header.Text=picking and ("Slot "..picking.." • Target bee") or ordered and ("My plan • "..#plan) or picking==false and "Hive slots • select total & bee" or "Equipment • select to add"
+                        local chosen=state.beeChoices(targets[tostring(picking)])
+                        slotsButton.Text=picking and "Done" or "Hive slots"
+                        header.Text=picking and ("Slot "..picking.." • Target bees ("..#chosen..")") or ordered and ("My plan • "..#plan) or picking==false and "Hive slots • select total & bee" or "Equipment • select to add"
                         local function row(name,width,fn)
                             local b=widget("TextButton",list,0,y,width,32,name)
                             b.Activated:Connect(fn)
@@ -67469,8 +67479,10 @@ local combinedIconIds = {}
                         local function goal(v,group)
                             local slot=type(v)=="number"
                             local title=slot and ("Slot "..v) or v
-                            local target=targets[tostring(v)] or "Hatch only"
-                            if not (group.." "..title..(slot and " "..target or "")):lower():find(query,1,true) then return end
+                            local choices=state.beeChoices(targets[tostring(v)])
+                            local target=choices[1] or "Hatch only"
+                            if #choices>1 then target ..= " +"..(#choices-1) end
+                            if not (group.." "..title..(slot and " "..target.." "..table.concat(choices," ") or "")):lower():find(query,1,true) then return end
                             local i=table.find(plan,v)
                             local b=row((i and "  ["..i.."]  " or "  [  ]  ")..title,ordered and 248 or slot and 162 or 326,function()
                                 if i then
@@ -67495,12 +67507,17 @@ local combinedIconIds = {}
                         if picking then
                             local function option(name,value)
                                 if not name:lower():find(query,1,true) then return end
-                                row(name,326,function()
-                                    targets[tostring(picking)]=value
+                                local index=value and table.find(chosen,value)
+                                local selected=index or (not value and #chosen==0)
+                                local button=row((selected and "[✓]  " or "[  ]  ")..name,326,function()
+                                    if not value then table.clear(chosen)
+                                    elseif index then table.remove(chosen,index)
+                                    else table.insert(chosen,value) end
+                                    targets[tostring(picking)]=#chosen>0 and chosen or nil
                                     if not table.find(plan,picking) then table.insert(plan,picking) end
                                     save()
-                                    page(false,false,offset)
                                 end)
+                                if selected then button.TextColor3=cyan end
                                 y+=37
                             end
                             option("Hatch only • no jelly",nil)
