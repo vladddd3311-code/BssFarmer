@@ -1893,7 +1893,7 @@ do
 		end
 	end))
 
-	local title = "ATLAS v1.3"
+	local title = "ATLAS v1.3.2"
 	local uicolor = _G.uicolor and _G.uicolor or Color3.fromRGB(41, 74, 122)
 	local isDesktop = ScreenGui.AbsoluteSize.X >= 850 and ScreenGui.AbsoluteSize.Y >= 500
 
@@ -5823,7 +5823,7 @@ do
 		local titleLabel = titleBar and titleBar:FindFirstChild("Title")
 		background.AddTextBox("Title Bar Text", function(value)
 			theme.title = tostring(value)
-			if titleLabel then titleLabel.Text = theme.title ~= "" and theme.title or "ATLAS v1.3" end
+			if titleLabel then titleLabel.Text = theme.title ~= "" and theme.title or "ATLAS v1.3.2" end
 			persist()
 		end, theme.title or "", true)
 		if titleLabel and type(theme.title) == "string" and theme.title ~= "" then
@@ -69782,7 +69782,7 @@ Are you sure you want to enable it?]])
 				detectedFolder.Toggle(true, true)
 			end
 do
-    local site = controls.webhook.AddFolder("Atlas1.3 Webhook")
+    local site = controls.webhook.AddFolder("Atlas v1.3.2 Webhook")
     local code, nextPush, pushing = "", 0, false
     local siteURL = "https://atlas1-3.duckdns.org"
     site.AddLabel("Roblox: " .. localPlayer.Name)
@@ -69855,7 +69855,7 @@ do
         end, nil, true, {Clear=true})
     end
     tg.AddLabel("Keys stay in this session only.")
-    dc.AddLabel("Sent via atlas1.3")
+    dc.AddLabel("Sent via Atlas v1.3.2")
     dc.AddSwitch("Discord", nil, "webhook", "useDiscord")
     credential(dc,"Discord Webhook URL","discord")
     tg.AddSwitch("Telegram", nil, "webhook", "useTelegram")
