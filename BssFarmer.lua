@@ -62838,6 +62838,24 @@ do
             job.bondPerTreat=(after.Bond-bond)/amount
         end
     end
+    state.purchaseRetry={}
+    state.purchaseGate=function(name)
+        local gate=workspace.Gates:FindFirstChild(name)
+        local door=gate and gate:FindFirstChild("Door")
+        return door and not door.CanCollide
+    end
+    state.purchaseTick=function()
+        if not (cfg.toys.enabled and cfg.toys.prog and cfg.toys.customPlan) then return end
+        if remoteData.time and os.clock()-remoteData.time<3 then return end
+        state.purchaseStatus=nil
+        local ok,err=pcall(remoteData.Handle,remoteData)
+        if not ok then
+            if err=="return" then error(err,0) end
+            state.purchaseStatus="Check console: "..tostring(state.purchaseStep or "plan")
+            logger.warn("Auto Progression",state.purchaseStep or "plan",err)
+            if state.purchaseStep and not state.newSlot then state.purchaseRetry[state.purchaseStep]=os.clock()+20 end
+        end
+    end
     state.lockedSlots=function()
         local cells=state.hive.Cells
         local locked={}
@@ -62873,7 +62891,8 @@ do
             end
         end
         if not found or 25+(data.Totals.Purchases.HiveSlots or 0)~=job.slot then
-            if os.clock()-job.start>20 then finish("Slot purchase unconfirmed") end
+            controls["Hive Slot"].Text="Confirming slot "..job.slot
+            if os.clock()-job.start>12 then finish("Slot purchase unconfirmed") end
             return
         end
         local function beeAt(comb)
@@ -63296,6 +63315,7 @@ do
 			end
 
 			progression.time = os.clock()
+            state.purchaseStep=nil
 			local playerData = gameApi:Cache()
 			local honeycomb = playerData.Honeycomb
 			local cellCount = 0
@@ -63303,7 +63323,7 @@ do
 			local hasEmptyCell = nil
 			local blenderQueue = {}
 			local ipairs_ = ipairs
-			local route = cfg.toys.route or progression.default
+			local route = cfg.toys.customPlan and {} or cfg.toys.route or progression.default
 
 			for _, routeStep in ipairs_(route) do
 				if not (routeStep.Type ~= "Bees" or type(routeStep.Data) ~= "number") then
@@ -63443,9 +63463,9 @@ do
 			end
 
 			local gooBadgeUnlocked = state.bees >= 15 and playerData.Badges and playerData.Badges.Goo and playerData.Badges.Goo >= 2
-			local badgeGateOpen = state.bees >= 15 and not workspace.Gates["Badge Build Gate"].Door.CanCollide
-			local masterRoomOpen = state.bees >= 15 and not workspace.Gates["Master Room Gate"].Door.CanCollide
-			local dapperShopOpen = state.bees >= 10 and not workspace.Gates["Dapper Shop"].Door.CanCollide
+			local badgeGateOpen = state.bees >= 15 and state.purchaseGate("Badge Build Gate")
+			local masterRoomOpen = state.bees >= 15 and state.purchaseGate("Master Room Gate")
+			local dapperShopOpen = state.bees >= 10 and state.purchaseGate("Dapper Shop")
 			local ipairs_2 = ipairs
 			local route2 = cfg.toys.route or progression.default
 
@@ -63466,40 +63486,79 @@ do
                 return cfg.toys.prog and cfg.toys.enabled and cfg.toys.customPlan==custom and cfg.toys.purchasePlan==planVersion
             end
             if state.newSlot then
-                if custom then return state.fillNewSlot(state.newSlot,stillActive) end
+                if custom then
+                    state.purchaseStep="Hive"
+                    controls["Hive Slot"].Text="Filling slot "..state.newSlot.slot
+                    state.fillNewSlot(state.newSlot,stillActive)
+                    state.purchaseStatus=controls["Hive Slot"].Text
+                    return
+                end
                 state.newSlot=nil
             end
+            local checkedSlot=false
             for _, routeItem in ipairs_2(route2) do
-                if custom and routeItem.Type=="Slots" then
-                    if state.bees>=25 and slots<routeItem.Data then
-                        local package={Category="HiveSlot",Amount=1}
-                        local price=secureCall(gameApi.ItemPackages.GetCost,package,playerData).Amount
-                        controls["Hive Slot"].Text="Slot "..(slots+1)..": "..formatNumber(price)
-                        if localPlayer.CoreStats.Honey.Value>=price then
-                            state.purchaseChoice=routeItem.Data
-                            goTo(locations.Mountaintop,"Mountaintop")
-                            task.wait(0.25)
-                            if stillActive() then
-                                local locked=cfg.toys.planHatch and state.lockedSlots()
-                                if locked and #locked~=50-slots then
-                                    controls["Hive Slot"].Text="Waiting for hive sync"
-                                    gameApi:CacheUpdate()
-                                    return
-                                end
-                                local target=state.beeChoices(state.slotTargets()[tostring(slots+1)])
-                                gameApi:Event("ItemPackageEvent","Purchase",package)
-                                if locked then
-                                    state.newSlot={slot=slots+1,locked=locked,hive=state.hive,start=os.clock(),used=0,
-                                        settings=cfg.toys.slotTargets,limit=cfg.toys.planLimit,
-                                        level=state.slotLevels()[tostring(slots+1)],
-                                        target=#target>0 and target or nil}
-                                end
-                                gameApi:CacheUpdate()
-                            end
-                            return
-                        end
+                if custom then
+                    state.purchaseStep=routeItem.Type=="Slots" and "Hive slot" or routeItem.Data
+                    if (state.purchaseRetry[state.purchaseStep] or 0)>os.clock() then
+                        state.purchaseStatus=state.purchaseStatus or ("Retry: "..state.purchaseStep)
+                        continue
                     end
-                    continue
+                end
+                if custom and routeItem.Type=="Slots" then
+                    if checkedSlot or slots>=routeItem.Data then continue end
+                    checkedSlot=true
+                    if state.bees<25 and cellCount<25 then
+                        state.purchaseStatus="Need 25 bees"
+                        continue
+                    end
+                    local package={Category="HiveSlot",Amount=1}
+                    local cost=secureCall(gameApi.ItemPackages.GetCost,package,playerData)
+                    local price=cost and (cost.Amount or (cost[1] and cost[1].Amount))
+                    if not price or price<=0 then
+                        state.purchaseStatus="Slot price unavailable"
+                        continue
+                    end
+                    local label="Slot "..(slots+1)..": "..formatNumber(price)
+                    controls["Hive Slot"].Text=label
+                    local honey=localPlayer.CoreStats.Honey.Value
+                    if honey<price then
+                        state.purchaseStatus="Need +"..formatNumber(price-honey).." honey"
+                        continue
+                    end
+                    local locked=cfg.toys.planHatch and state.lockedSlots()
+                    if locked and #locked~=50-slots then
+                        state.purchaseStatus="Hive sync: "..(50-#locked).." / "..slots
+                        gameApi:CacheUpdate()
+                        continue
+                    end
+                    state.purchaseChoice=routeItem.Data
+                    state.purchaseStatus="Buying slot "..(slots+1)
+                    state.purchaseRetry["Hive slot"]=os.clock()+10
+                    goTo(locations.Mountaintop,"Mountaintop")
+                    task.wait(0.25)
+                    if not stillActive() or state.stop then return end
+                    gameApi:CacheUpdate()
+                    local fresh=gameApi:Cache()
+                    if 25+(fresh.Totals.Purchases.HiveSlots or 0)~=slots or localPlayer.CoreStats.Honey.Value<price then return end
+                    local target=state.beeChoices(state.slotTargets()[tostring(slots+1)])
+                    state.purchaseRetry["Hive slot"]=os.clock()+20
+                    gameApi:Event("ItemPackageEvent","Purchase",package)
+                    task.wait(0.5)
+                    gameApi:CacheUpdate()
+                    local confirmed=25+(gameApi:Cache().Totals.Purchases.HiveSlots or 0)==slots+1
+                    if locked and cfg.toys.planHatch and (confirmed or gameApi:Cache().Totals.Purchases.HiveSlots==slots-25) then
+                        state.newSlot={slot=slots+1,locked=locked,hive=state.hive,start=os.clock(),used=0,
+                            settings=cfg.toys.slotTargets,limit=cfg.toys.planLimit,
+                            level=state.slotLevels()[tostring(slots+1)],
+                            target=#target>0 and target or nil}
+                    end
+                    if confirmed then
+                        state.purchaseRetry["Hive slot"]=nil
+                        state.purchaseStatus="Bought slot "..(slots+1)
+                    else
+                        state.purchaseStatus="Slot not confirmed"
+                    end
+                    return
                 end
 				if not (routeItem.Type ~= "Present" or not (playerData.Eggs.Present > 0)) then
 					local ipairs_3 = ipairs
@@ -63680,8 +63739,10 @@ do
 							if nextItem ~= "HydroponicPlanter" then
 								if nextItem ~= "PetalPlanter" then
 									for _, child in ipairs(workspace.Shops:GetChildren()) do
-										for _, child2 in ipairs(child.Items:GetChildren()) do
-											if child2.Name == nextItem then
+										local stock=child:FindFirstChild("Items")
+                                        if not stock then continue end
+                                        for _, child2 in ipairs(stock:GetChildren()) do
+                                            if child2.Name == nextItem then
 												name = child.Name
 												break
 											end
@@ -63694,7 +63755,8 @@ do
 								name = "BlueHQ"
 							end
 
-							if not (not name or not ((not ownedIndex or ownedIndex < itemIndex) and (custom or nextItem ~= "Petal Wand" or hasPetalBelt) and (name == "BasicShop" or not ((name ~= "ProShop" or not (state.bees >= 10)) and (name ~= "DiamondMaskShop" or not (state.bees >= 15)) and (name ~= "Mountaintop" or not (state.bees >= 25)) and (name ~= "Petal Shop" or not (state.bees >= 35)) and (name ~= "BlueHQ" or not state.bluehq) and (name ~= "RedHQ" or not state.redhq) and (name ~= "GummyBearShop" or not gooBadgeUnlocked) and (name ~= "LavaShop" or cfg.vars.movement ~= "Tween") and (name ~= "CoconutShop" or not mobCooldown(monsterSpawners.CoconutCrab)) and (name ~= "DapperPlanterShop" or not dapperShopOpen) and (name ~= "BadgeBearersGuild" or not badgeGateOpen) and (name ~= "MasterRoomShop" or not masterRoomOpen))))) then
+							if custom and not name then state.purchaseStatus=state.purchaseStatus or ("No shop: "..nextItem) end
+                            if not (not name or not ((not ownedIndex or ownedIndex < itemIndex) and (custom or nextItem ~= "Petal Wand" or hasPetalBelt) and (name == "BasicShop" or not ((name ~= "ProShop" or not (state.bees >= 10)) and (name ~= "DiamondMaskShop" or not (state.bees >= 15)) and (name ~= "Mountaintop" or not (state.bees >= 25)) and (name ~= "Petal Shop" or not (state.bees >= 35)) and (name ~= "BlueHQ" or not state.bluehq) and (name ~= "RedHQ" or not state.redhq) and (name ~= "GummyBearShop" or not gooBadgeUnlocked) and (name ~= "LavaShop" or cfg.vars.movement ~= "Tween") and (name ~= "CoconutShop" or not mobCooldown(monsterSpawners.CoconutCrab)) and (name ~= "DapperPlanterShop" or not dapperShopOpen) and (name ~= "BadgeBearersGuild" or not badgeGateOpen) and (name ~= "MasterRoomShop" or not masterRoomOpen))))) then
 								local itemPackage = { Type = nextItem, Category = itemCategory }
 
 								if itemCategory == "Eggs" then
@@ -63702,6 +63764,10 @@ do
 								end
 
 								local itemCost = secureCall(gameApi.ItemPackages.GetCost, itemPackage, playerData)
+                                if not itemCost then
+                                    if custom then state.purchaseStatus=state.purchaseStatus or "Price unavailable" end
+                                    continue
+                                end
 								local value = localPlayer.CoreStats.Honey.Value
 								local canAfford = true
 								local ipairs_3 = ipairs
@@ -63726,11 +63792,13 @@ do
 								end
 
 								if not canAfford or not (itemCategory == "Eggs" or itemCategory == "Parachute" or secureCall(gameApi.ItemPackages.CanPurchase, itemPackage, playerData)) then
-									if controls["Next Item"] then
+									if custom then state.purchaseStatus=state.purchaseStatus or "Need materials / shop access" end
+                                    if controls["Next Item"] then
 										controls["Next Item"].Text = "Next item: " .. nextItem
 									end
 								else
 									if custom then
+                                        state.purchaseStatus="Buying "..nextItem
                                         state.purchaseChoice=nextItem
                                         controls["Next Item"].Text="Buying: "..nextItem
                                     end
@@ -63748,20 +63816,32 @@ do
 									end
 
 									if not ok then
-										task.wait(1)
-										error("return", 0)
-									end
+                                        if custom then
+                                            state.purchaseRetry[nextItem]=os.clock()+20
+                                            state.purchaseStatus="Cannot reach "..name
+                                        end
+                                        error("return",0)
+                                    end
 
-									if not state.disconnect and not (not cfg.webhook.enabled or cfg.webhook.url == "") then
-										discord.Send("Atlas Progression", "Purchasing " .. nextItem .. "\nTimestamp: <t:" .. os.time() .. ":R>")
-									end
-
-									task.wait(0.25)
-									if custom and not stillActive() then return end
+                                    task.wait(0.25)
+									if custom and (not stillActive() or state.stop) then return end
+                                    if custom then state.purchaseRetry[nextItem]=os.clock()+20 end
                                     gameApi:Event("ItemPackageEvent", "Purchase", itemPackage)
-                                    playerData = gameApi:CacheUpdate()
-
-									if name == "DapperPlanterShop" then
+                                    task.wait(0.5)
+                                    gameApi:CacheUpdate()
+                                    playerData=gameApi:Cache()
+                                    if custom then
+                                        if #state.pendingPlan({nextItem},progression.items,playerData,false)>0 then
+                                            state.purchaseStatus="Unconfirmed: "..nextItem
+                                            return
+                                        end
+                                        state.purchaseRetry[nextItem]=nil
+                                        state.purchaseStatus="Bought "..nextItem
+                                    end
+                                    if not state.disconnect and cfg.webhook.enabled and cfg.webhook.url~="" then
+                                        discord.Send("Atlas Progression", "Purchased "..nextItem.."\nTimestamp: <t:"..os.time()..":R>")
+                                    end
+                                    if name == "DapperPlanterShop" then
                                         inventory.planters = nil
 									end
 
@@ -63950,7 +64030,8 @@ do
 				end
 			end
 
-			if cfg.toys.progamulet and progStarAmulet then
+			if custom and #route2>0 and not state.purchaseStatus then state.purchaseStatus="Waiting for shop access" end
+            if cfg.toys.progamulet and progStarAmulet then
 				local ok, err = pcall(progStarAmulet, gameApi:Cache())
 				if not ok and err ~= "return" then logger.warn("Star Amulet upgrade:", err) end
 			end
@@ -64070,7 +64151,7 @@ do
 
 			if not interrupt and not intwhitelist then
 				if toys.enabled then
-					if toys.prog then
+					if toys.prog and not toys.customPlan then
 						remoteData:Handle()
 					end
 
@@ -64083,7 +64164,7 @@ do
 					v128()
 				end
 
-				if not (not toys.enabled or not toys.prog) then
+				if toys.enabled and toys.prog and not toys.customPlan then
 					remoteData:Handle()
 				end
 
@@ -64578,6 +64659,7 @@ do
                     end
 
 					closePopups()
+                    state.purchaseTick()
 					v127()
 					v134()
 				end)
@@ -67704,6 +67786,7 @@ local combinedIconIds = {}
 
 
                 local nextPurchase=editor.AddLabel("Next: ...")
+                local why=editor.AddLabel("")
                 local function refreshPurchase()
                     local data=gameApi:Cache()
                     if not data or not data.Totals then return end
@@ -67721,6 +67804,9 @@ local combinedIconIds = {}
                         text="Next: "..(nextGoal.Type=="Slots" and ("Hive slot "..(slots+1)) or nextGoal.Data)
                     end
                     if nextPurchase.Text~=text then nextPurchase.Text=text end
+                    why.Text=not cfg.toys.customPlan and "Custom plan off" or not cfg.toys.enabled and "Auto Toys off" or
+                        not cfg.toys.prog and "Auto Progression off" or not cfg.autofarm.enabled and "Autofarm off" or
+                        state.stop and "Paused" or state.purchaseStatus or (nextGoal and "Checking shops" or "")
                 end
                 threads:Add("CustomPurchasePreview",function()
                     repeat refreshPurchase() until not task.wait(1)
