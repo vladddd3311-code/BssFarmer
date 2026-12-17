@@ -651,6 +651,7 @@ local cfg = {
 	},
 	webhook = {
 		useDiscord = false, useTelegram = false, periodic = false,
+        countPlayer=false,
 		enabled = false,
 		url = "",
 		interval = 5,
@@ -1226,6 +1227,55 @@ end
 
 state.modeSwitches = {}
 state.hotbarControls = {}
+state.webControls={}
+state.webAllowed={
+    ["autofarm.enabled"]=true,
+    ["autofarm.field1"]=true,
+    ["autofarm.autosprinkler"]=true,
+    ["autofarm.autodig"]=true,
+    ["autofarm.farmblooms"]=true,
+    ["autofarm.farmpetals"]=true,
+    ["autofarm.farmbubbles"]=true,
+    ["autofarm.farmcoconuts"]=true,
+    ["autofarm.farmshowers"]=true,
+    ["autofarm.farmprecise"]=true,
+    ["autofarm.farmprecisemark"]=true,
+    ["autofarm.markat10x"]=true,
+    ["convert.convertHoney"]=true,
+    ["convert.convertHoneyAt"]=true,
+    ["convert.convertHiveBalloon"]=true,
+    ["convert.convertHiveBalloonAt"]=true,
+    ["convert.waitBeforeConverting"]=true,
+    ["convert.timeToWait"]=true,
+    ["convert.festivegift"]=true,
+    ["convert.convertField"]=true,
+    ["convert.alwaysConvertBalloon"]=true,
+    ["sprouts.enabled"]=true,
+    ["puffshrooms.enabled"]=true,
+    ["puffshrooms.highlvlpriority"]=true,
+    ["puffshrooms.maintain"]=true,
+    ["puffshrooms.mintime"]=true,
+    ["puffshrooms.legendarymin"]=true,
+    ["puffshrooms.mythicmin"]=true,
+    ["autoquest.enabled"]=true,
+    ["autoquest.automask"]=true,
+    ["autoquest.autotool"]=true,
+    ["autoquest.puffshrooms"]=true,
+    ["autoquest.blooms"]=true,
+    ["planters.enabled"]=true,
+    ["toys.enabled"]=true,
+    ["toys.prog"]=true,
+    ["toys.customPlan"]=true,
+    ["toys.buyAvailable"]=true,
+    ["toys.planCraft"]=true,
+}
+state.bindWeb=function(group,key,api,kind,lo,hi)
+    if type(group)~="string" or not key then return end
+    local name=group.."."..key
+    if state.webAllowed[name] then
+        state.webControls[name]={api=api,kind=kind,lo=lo,hi=hi,read=function()return cfg[group][key] end}
+    end
+end
 state.encodeSettings = function()
     if not state.onlyFarm then return HttpService:JSONEncode(cfg) end
     local original = {}
@@ -3416,6 +3466,7 @@ do
 				if restricted then
                     table.insert(state.modeSwitches, {api = switchApi, config = configTable, key = configKey, get = function() return isOn end, title = text})
                 end
+                state.bindWeb(configSource,configKey,switchApi,"boolean")
                 return switchApi
 			end
 
@@ -3914,7 +3965,8 @@ do
 				dropdowns[dropdownApi] = true
 				indexControl(dropdownTitle, clone5)
 
-				return dropdownApi
+				state.bindWeb(configSource,configKey,dropdownApi,"string")
+                return dropdownApi
 			end
 
 			folderApi.AddSlider = function(sliderTitle, callback, minValue, maxValue, configSource, configKey, options)
@@ -3992,7 +4044,8 @@ do
 					end
 				end
 
-				return sliderApi
+				state.bindWeb(configSource,configKey,sliderApi,"number",minValue,maxValue)
+                return sliderApi
 			end
 
 			folderApi.AddModal = function(n, y, o, Z, p)
@@ -69788,8 +69841,21 @@ do
     site.AddLabel("Roblox: " .. localPlayer.Name)
     site.AddLabel("Looted and stats every 10s")
     local linkStatus = site.AddLabel("Not linked")
+    local client,remote,counted,closed="",false,false,false
+    local liveStatus=site.AddLabel("Remote CFG off")
+    local function resetLive()
+        client=HttpService:GenerateGUID(false)
+        liveStatus.Text=remote and "Waiting for link" or "Remote CFG off"
+    end
+    site.AddSwitch("Remote CFG",function(on)
+        remote=on
+        resetLive()
+    end,nil,nil,{Tooltip="Allow this website profile to change selected gameplay settings and save the active CFG until disconnect."})
+    site.AddSwitch("Count my account",nil,"webhook","countPlayer",{Tooltip="Send Roblox username for unique player count. Linked accounts already count."})
+    ScreenGui.Destroying:Connect(function() closed=true;remote=false;code="" end)
     local function unlink()
         code = ""
+        resetLive()
         linkStatus.Text = "Not linked"
     end
     state.syncDashboard = function()
@@ -69836,6 +69902,7 @@ do
             return
         end
         code, nextPush = key, 0
+        resetLive()
         linkStatus.Text = "Connecting..."
         state.syncDashboard()
     end,nil,true,{Clear=true})
@@ -69843,6 +69910,55 @@ do
         if setclipboard then setclipboard(siteURL.."/"); ui.Notify("Atlas","Website URL copied") end
     end)
     site.AddButton("Disconnect",unlink)
+    local function exchange(body)
+        local post=request or http_request or (syn and syn.request)
+        if not post then return end
+        body.player=localPlayer.Name
+        local res=post({Url=siteURL.."/api/push",Method="POST",Headers={["Content-Type"]="application/json"},Body=HttpService:JSONEncode(body)})
+        if tonumber(res.StatusCode)==200 then return HttpService:JSONDecode(res.Body) end
+    end
+    local function syncLive()
+        if not state.configReady or state.switchingMode then return end
+        if code=="" and cfg.webhook.countPlayer and not counted then
+            counted=true
+            exchange({counter=true})
+        end
+        if not remote or code=="" then return end
+        local id,token=client,code
+        local values,fields={},{}
+        for field,enabled in pairs(availableFields) do
+            if enabled and type(field)=="string" then table.insert(fields,field) end
+        end
+        table.sort(fields)
+        for k,c in pairs(state.webControls) do
+            local v=c.read()
+            if type(v)==c.kind and (c.kind~="string" or availableFields[v]) and
+                (c.kind~="number" or (v%1==0 and v>=c.lo and v<=c.hi)) then values[k]=v end
+        end
+        local result=exchange({sync=true,client=id,code=token,actual=values,fields=fields})
+        if closed or not remote or id~=client or code~=token then return end
+        if not result or result.client~=id then liveStatus.Text="CFG retrying";return end
+        local applied=0
+        for key,v in pairs(result.changes or {}) do
+            if closed or not remote or id~=client or code~=token or state.switchingMode or not state.configReady then return end
+            local c=state.webControls[key]
+            if c and type(v)==c.kind and c.read()~=v and
+                (c.kind~="string" or availableFields[v]) and
+                (c.kind~="number" or (v%1==0 and v>=c.lo and v<=c.hi)) then
+                c.api.Set(v)
+                if c.read()==v then applied+=1 end
+            end
+        end
+        if applied>0 then saveConfig() end
+        liveStatus.Text="CFG linked "..os.date("%H:%M:%S")
+    end
+    task.spawn(function()
+        while task.wait(3) do
+            if closed or not state then break end
+            local ok=pcall(syncLive)
+            if not ok and not closed then liveStatus.Text="CFG sync failed" end
+        end
+    end)
     site.Toggle(true,true)
 
     local dc = controls.webhook.AddFolder("Discord")
