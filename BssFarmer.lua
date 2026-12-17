@@ -621,7 +621,7 @@ local cfg = {
 		conversions = 2,
 		prog = false,
         customPlan=false, buyAvailable=false, purchasePlan="[]",
-        planCraft=false, planHatch=false, slotTargets="{}", planLimit=100,
+        planCraft=false, planHatch=false, slotTargets="{}", slotLevels="{}", planLimit=100,
 		progblender = true,
 		route = false,
 		hiddenstickers = false,
@@ -62567,6 +62567,91 @@ do
         local ok,t=pcall(HttpService.JSONDecode,HttpService,cfg.toys.slotTargets)
         return ok and type(t)=="table" and t or {}
     end
+    state.slotLevels=function()
+        local ok,values=pcall(HttpService.JSONDecode,HttpService,cfg.toys.slotLevels)
+        local levels={}
+        if ok and type(values)=="table" then
+            for key,n in pairs(values) do
+                if type(n)=="number" and n%1==0 and n>=2 and n<=25 then levels[tostring(key)]=n end
+            end
+        end
+        return levels
+    end
+    state.treatShop=function()
+        for _,shop in ipairs(workspace.Shops:GetChildren()) do
+            local items=shop:FindFirstChild("Items")
+            if shop.Name:gsub(" ",""):match("^Treats?Shop$") or (items and items:FindFirstChild("Treat")) then
+                local pad=shop:FindFirstChild("Platform") or shop:FindFirstChild("Pad") or shop:FindFirstChild("Floor")
+                if pad and pad:IsA("BasePart") then return pad.Position end
+                if shop:IsA("Model") then return shop:GetPivot().Position end
+                if shop:IsA("BasePart") then return shop.Position end
+                local part=shop:FindFirstChildWhichIsA("BasePart",true)
+                if part then return part.Position end
+            end
+        end
+    end
+    state.levelNewBee=function(job,p,data,beeAt,valid,finish)
+        local label=controls["Hive Slot"]
+        local function current(d)
+            local bee=beeAt(d.Honeycomb)
+            if not valid() or p.cell.CellLocked.Value or not bee or bee.Type~=job.last then return end
+            if state.slotLevels()[tostring(job.slot)]~=job.level then return end
+            return bee
+        end
+        local bee=current(data)
+        if not bee then return finish("Leveling stopped") end
+        if not bee.Lvl or not bee.Bond then return finish("Missing bee stats") end
+        if bee.Lvl>=job.level then return finish(bee.Type.." Bee • Lv "..bee.Lvl) end
+        local threshold=questData.bond[bee.Lvl]
+        if not threshold or threshold<=bee.Bond then return finish("Check bee bond") end
+        local need=math.ceil((threshold-bee.Bond)/(job.bondPerTreat or 10))
+        local amount=math.min(need,100000)
+        label.Text="Slot "..job.slot.." • Lv "..bee.Lvl.." / "..job.level
+        if (data.Eggs.Treat or 0)==0 then
+            local pack={Category="Eggs",Type="Treat",Amount=amount}
+            if not gameApi:CanBuy(data,nil,pack) then
+                label.Text="Need honey for "..amount.." Treats"
+                return
+            end
+            local shop=state.treatShop()
+            if not shop then return finish("Treat shop not found") end
+            goTo(shop,"Treat Shop")
+            task.wait(0.25)
+            gameApi:CacheUpdate()
+            local fresh=gameApi:Cache()
+            local check=current(fresh)
+            if not check or check.Lvl~=bee.Lvl or check.Bond~=bee.Bond or (fresh.Eggs.Treat or 0)>0 then return end
+            if not gameApi:CanBuy(fresh,nil,pack) then return end
+            gameApi:Event("ItemPackageEvent","Purchase",pack)
+            task.wait(0.5)
+            gameApi:CacheUpdate()
+            if (gameApi:Cache().Eggs.Treat or 0)<1 then return finish("Treat purchase unconfirmed") end
+            return
+        end
+        if distanceTo(localPlayer.SpawnPos.Value.Position,true)>9 then
+            goTo(localPlayer.SpawnPos.Value.Position,"Hive")
+            task.wait(0.5)
+        end
+        gameApi:CacheUpdate()
+        local fresh=gameApi:Cache()
+        local check=current(fresh)
+        if not check or check.Lvl~=bee.Lvl or check.Bond~=bee.Bond then return end
+        amount=math.min(amount,fresh.Eggs.Treat or 0)
+        if amount<1 then return end
+        local level,bond=check.Lvl,check.Bond
+        local left,ok,comb,seen,uses=gameApi:Event("ConstructHiveCellFromEgg",p.x,p.y,"Treat",amount,false)
+        local after=ok and comb and beeAt(comb)
+        if not after or after.Type~=job.last then return finish("Feeding unconfirmed") end
+        gameApi:CacheSet({"Eggs","Treat"},left)
+        gameApi:CacheSet("Honeycomb",comb)
+        if seen then gameApi:CacheSet("DiscoveredBees",seen) end
+        if uses then gameApi:CacheSet({"Totals","EggUses"},uses) end
+        if after.Lvl>=job.level then return finish(after.Type.." Bee • Lv "..after.Lvl) end
+        if after.Lvl==level then
+            if after.Bond<=bond then return finish("No bond gained") end
+            job.bondPerTreat=(after.Bond-bond)/amount
+        end
+    end
     state.lockedSlots=function()
         local cells=state.hive.Cells
         local locked={}
@@ -62610,6 +62695,9 @@ do
         end
         local cell=found.cell
         local label=controls["Hive Slot"]
+        if job.level and job.last and (not job.target or table.find(job.target,job.last)) then
+            return state.levelNewBee(job,found,data,beeAt,valid,finish)
+        end
         if not job.last and not beeAt(data.Honeycomb) and (data.Eggs.Basic or 0)<1 then
             label.Text="Waiting for Basic Egg"
             local pack={Category="Eggs",Type="Basic",Amount=1}
@@ -62659,7 +62747,10 @@ do
             gameApi:CacheSet("DiscoveredBees",seen)
             gameApi:CacheSet({"Totals","EggUses"},uses)
             job.last=beeAt(comb).Type
-            if not job.target or table.find(job.target,job.last) then return finish(job.last.." Bee") end
+            if not job.target or table.find(job.target,job.last) then
+                if job.level then return end
+                return finish(job.last.." Bee")
+            end
             task.wait(0.4)
             data=gameApi:Cache()
         end
@@ -63214,6 +63305,7 @@ do
                                 if locked then
                                     state.newSlot={slot=slots+1,locked=locked,hive=state.hive,start=os.clock(),used=0,
                                         settings=cfg.toys.slotTargets,limit=cfg.toys.planLimit,
+                                        level=state.slotLevels()[tostring(slots+1)],
                                         target=#target>0 and target or nil}
                                 end
                                 gameApi:CacheUpdate()
@@ -67454,7 +67546,7 @@ local combinedIconIds = {}
                 editor.AddSwitch("Hatch New Slots",nil,"toys","planHatch",{Tooltip="Buy a Basic Egg if needed. Only newly purchased slots are filled."})
                 editor.AddSlider("Jelly per slot",nil,1,10000,"toys","planLimit")
                 editor.AddButton("Configure Progression",function()
-                    local plan,targets=state.readPlan(),state.slotTargets()
+                    local plan,targets,levels=state.readPlan(),state.slotTargets(),state.slotLevels()
                     local cyan=Color3.fromRGB(54,245,255)
                     local dark=Color3.fromRGB(15,24,39)
                     local function widget(kind,parent,x,y,w,h,title)
@@ -67499,6 +67591,7 @@ local combinedIconIds = {}
                     local function save()
                         cfg.toys.purchasePlan=HttpService:JSONEncode(plan)
                         cfg.toys.slotTargets=HttpService:JSONEncode(targets)
+                        cfg.toys.slotLevels=HttpService:JSONEncode(levels)
                         refreshPurchase()
                         remoteData.time=nil
                         saveConfig()
@@ -67530,6 +67623,7 @@ local combinedIconIds = {}
                         local function goal(v,group)
                             local slot=type(v)=="number"
                             local title=slot and ("Slot "..v) or v
+                            if slot and levels[tostring(v)] then title ..= " • Lv "..levels[tostring(v)] end
                             local choices=state.beeChoices(targets[tostring(v)])
                             local target=choices[1] or "Hatch only"
                             if #choices>1 then target ..= " +"..(#choices-1) end
@@ -67538,7 +67632,7 @@ local combinedIconIds = {}
                             local b=row((i and "  ["..i.."]  " or "  [  ]  ")..title,ordered and 248 or slot and 162 or 326,function()
                                 if i then
                                     table.remove(plan,i)
-                                    if slot then targets[tostring(v)]=nil end
+                                    if slot then targets[tostring(v)]=nil;levels[tostring(v)]=nil end
                                 else table.insert(plan,v) end
                                 save()
                             end)
@@ -67556,6 +67650,27 @@ local combinedIconIds = {}
                             y+=37
                         end
                         if picking then
+                            local key=tostring(picking)
+                            local level=levels[key] or 1
+                            local function setLevel(n)
+                                n=math.clamp(math.floor(n),1,25)
+                                levels[key]=n>1 and n or nil
+                                if n>1 and not table.find(plan,picking) then table.insert(plan,picking) end
+                                save()
+                            end
+                            widget("TextLabel",list,0,y,166,32,"Auto Level • Treats")
+                            row("−",36,function() setLevel(level-1) end).Position=UDim2.fromOffset(170,y)
+                            local input=widget("TextBox",list,210,y,76,32,level==1 and "Off" or tostring(level))
+                            input.ClearTextOnFocus=true
+                            input.FocusLost:Connect(function()
+                                local n=tonumber(input.Text)
+                                if n and n>=1 and n<=25 then setLevel(n)
+                                else input.Text=level==1 and "Off" or tostring(level) end
+                            end)
+                            row("+",36,function() setLevel(level+1) end).Position=UDim2.fromOffset(290,y)
+                            y+=36
+                            widget("TextLabel",list,0,y,326,26,"2–25 • Buys missing Treats with honey • 1 = Off")
+                            y+=31
                             local function option(name,value)
                                 if not name:lower():find(query,1,true) then return end
                                 local index=value and table.find(chosen,value)
