@@ -63159,6 +63159,8 @@ do
             local slots
             if custom then
                 local plan=state.readPlan()
+                state.purchaseChoice=nil
+                state.purchaseVersion=planVersion
                 route2,slots=state.pendingPlan(plan,progression.items,playerData,cfg.toys.buyAvailable)
                 for _,step in ipairs(route2) do step.Craft=cfg.toys.planCraft end
                 local first=route2[1]
@@ -63179,6 +63181,7 @@ do
                         local price=secureCall(gameApi.ItemPackages.GetCost,package,playerData).Amount
                         controls["Hive Slot"].Text="Slot "..(slots+1)..": "..formatNumber(price)
                         if localPlayer.CoreStats.Honey.Value>=price then
+                            state.purchaseChoice=routeItem.Data
                             goTo(locations.Mountaintop,"Mountaintop")
                             task.wait(0.25)
                             if stillActive() then
@@ -63426,7 +63429,10 @@ do
 										controls["Next Item"].Text = "Next item: " .. nextItem
 									end
 								else
-									if custom then controls["Next Item"].Text="Buying: "..nextItem end
+									if custom then
+                                        state.purchaseChoice=nextItem
+                                        controls["Next Item"].Text="Buying: "..nextItem
+                                    end
                                     logger.log("Purchasing", nextItem)
 									local ok = nil
 
@@ -67396,7 +67402,28 @@ local combinedIconIds = {}
                 local editor=toys.AddFolder("Custom Progression",true)
 
 
-                editor.AddLabel("Requires Auto Toys + Auto Progression")
+                local nextPurchase=editor.AddLabel("Next: ...")
+                local function refreshPurchase()
+                    local data=gameApi:Cache()
+                    if not data or not data.Totals then return end
+                    local plan=state.readPlan()
+                    local pending,slots=state.pendingPlan(plan,remoteData.items,data,true)
+                    local nextGoal=pending[1]
+                    if cfg.toys.customPlan and cfg.toys.buyAvailable and cfg.toys.prog and cfg.toys.enabled
+                        and state.purchaseVersion==cfg.toys.purchasePlan then
+                        for _,goal in ipairs(pending) do
+                            if goal.Data==state.purchaseChoice then nextGoal=goal;break end
+                        end
+                    end
+                    local text=#plan==0 and "Empty plan" or "Plan complete"
+                    if nextGoal then
+                        text="Next: "..(nextGoal.Type=="Slots" and ("Hive slot "..(slots+1)) or nextGoal.Data)
+                    end
+                    if nextPurchase.Text~=text then nextPurchase.Text=text end
+                end
+                threads:Add("CustomPurchasePreview",function()
+                    repeat refreshPurchase() until not task.wait(1)
+                end)
                 editor.AddSwitch("Use Custom Plan",nil,"toys","customPlan")
                 editor.AddSwitch("Buy When Possible",nil,"toys","buyAvailable",{Tooltip="Skip locked or expensive goals and try the next one. Off waits for the first unfinished goal."})
 
@@ -67449,6 +67476,7 @@ local combinedIconIds = {}
                     local function save()
                         cfg.toys.purchasePlan=HttpService:JSONEncode(plan)
                         cfg.toys.slotTargets=HttpService:JSONEncode(targets)
+                        refreshPurchase()
                         remoteData.time=nil
                         saveConfig()
                         render()
