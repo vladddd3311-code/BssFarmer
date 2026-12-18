@@ -63430,35 +63430,36 @@ do
                     elseif amount<=localPlayer.CoreStats.Honey.Value then
                         local before=state.slotCount(playerData)
                         local hive=state.hive
-                        local shop=workspace.Shops:FindFirstChild("Mountaintop")
-                        local pad=shop and (shop:FindFirstChild("Platform") or shop:FindFirstChild("Pad"))
-                        local dest=pad and pad:IsA("BasePart") and pad.Position or locations.Mountaintop
-                        controls["Hive Slot"].Text="Going to shop for slot "..(before+1)
-                        goTo(dest,"Mountaintop")
-                        task.wait(0.8)
-                        gameApi:CacheUpdate()
-                        local fresh=gameApi:Cache()
-                        if not stillActive() or state.hive~=hive or state.slotCount(fresh)~=before then return end
-                        local locked=state.lockedSlots()
-                        if #locked~=50-before then
-                            controls["Hive Slot"].Text="Hive sync: "..(50-#locked).." / "..before
-                            return
-                        end
-                        if localPlayer.CoreStats.Honey.Value<amount then return end
+                        local dest=locations.Mountaintop
                         local settings=cfg.toys.slotTargets
                         local hatch=cfg.toys.planHatch
+                        local locked=hatch and state.lockedSlots() or {}
                         local target=state.beeChoices(state.slotTargets()[tostring(before+1)])
+                        controls["Hive Slot"].Text="Going to shop for slot "..(before+1)
+                        goTo(dest,"Mountaintop")
+                        task.wait(0.25)
+                        if not stillActive() or state.hive~=hive then return end
+                        if localPlayer.CoreStats.Honey.Value<amount then
+                            controls["Hive Slot"].Text="Need more honey for slot "..(before+1)
+                            return
+                        end
+                        if state.slotCount(gameApi:Cache())~=before then
+                            controls["Hive Slot"].Text="Slot count changed"
+                            return
+                        end
                         state.slotRetryAt=os.clock()+25
-                        state.slotReason="Checking slot "..(before+1)
+                        state.slotReason="Requesting slot "..(before+1)
                         controls["Hive Slot"].Text=state.slotReason
+                        logger.log("Purchasing hive slot",before+1,"distance",distanceTo(dest))
                         local result=gameApi:Event("ItemPackageEvent","Purchase",slotPackage)
+                        if result then gameApi:CacheUpdate() end
                         for attempt=1,16 do
                             task.wait(0.5)
                             if not stillActive() or state.hive~=hive then return end
                             if attempt%4==0 then gameApi:CacheUpdate() end
                             local found,multiple=state.unlockedCell(hive,locked)
                             if multiple then break end
-                            if found and state.slotCount(gameApi:Cache())==before+1 then
+                            if (found or not hatch) and state.slotCount(gameApi:Cache())==before+1 then
                                 state.slotRetryAt=nil
                                 controls["Hive Slot"].Text="Bought slot "..(before+1)
                                 if hatch and cfg.toys.planHatch and settings==cfg.toys.slotTargets then
