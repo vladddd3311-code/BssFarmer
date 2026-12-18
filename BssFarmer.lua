@@ -62951,6 +62951,75 @@ do
         end
         return locked
     end
+    state.slotReport=function(slot,message)
+        local text="Slot "..slot.." • "..message
+        if controls["Slot Result"] then controls["Slot Result"].Text=text end
+        logger.log(text)
+        print("[AtlasSlot]",text)
+    end
+    state.trySlot=function(package,before,hive,active)
+        local slot=before+1
+        local function report(message) state.slotReport(slot,message) end
+        local dest=locations.Mountaintop
+        report("Going to Mountaintop")
+        local arrived,err=pcall(goTo,dest,"Mountaintop")
+        if not arrived then
+            report("Travel interrupted")
+            error(err,0)
+        end
+        if not active() or hive~=state.hive then report("Plan or hive changed"); return end
+        if distanceTo(dest,true)>3 then walkTo(dest,2,2) end
+        local stable=0
+        for i=1,30 do
+            task.wait(0.1)
+            if not active() or hive~=state.hive then report("Plan or hive changed"); return end
+            if math.abs(getRootPart().AssemblyLinearVelocity.Y)<2 and distanceTo(dest,true)<=5 then
+                stable+=1
+                if stable>=4 then break end
+            else stable=0 end
+        end
+        if stable<4 then report("Outside shop • "..math.floor(distanceTo(dest)).." studs"); return end
+        gameApi:CacheUpdate()
+        local fresh=gameApi:Cache()
+        if not active() or hive~=state.hive then report("Plan or hive changed"); return end
+        if state.slotCount(fresh)~=before then report("Slot count changed"); return end
+        local cost=secureCall(gameApi.ItemPackages.GetCost,package,fresh)
+        local amount=cost and (cost.Amount or cost[1] and cost[1].Amount)
+        local honey=localPlayer.CoreStats.Honey.Value
+        if not amount or amount<=0 then report("Price unavailable"); return end
+        if honey<amount then report("Need +"..formatNumber(amount-honey).." honey"); return end
+        local distance=math.floor(distanceTo(dest))
+        report("Request sent • "..distance.." studs")
+        state.slotRetryAt=os.clock()+20
+        local ok,result,reason=pcall(gameApi.Event,gameApi,"ItemPackageEvent","Purchase",package)
+        if not ok then
+            report("Request error")
+            warn("[AtlasSlot]",tostring(result):sub(1,180))
+            return
+        end
+        local reply=type(reason)=="string" and reason or type(result)=="string" and result or tostring(result)
+        print("[AtlasSlot] reply",reply:sub(1,120),"cost",amount,"honey",honey,"distance",distance)
+        for i=1,20 do
+            task.wait(0.3)
+            if not active() or state.hive~=hive then report("Plan or hive changed"); return end
+            if i==1 or i%5==0 then gameApi:CacheUpdate() end
+            local count=state.slotCount(gameApi:Cache())
+            if count==slot then
+                state.slotRetryAt=nil
+                report("Purchased")
+                return true
+            end
+            if count>slot then report("Multiple slots changed"); return end
+        end
+        local spent=honey-localPlayer.CoreStats.Honey.Value
+        if spent>0 then
+            state.slotRetryAt=os.clock()+90
+            report("Honey decreased • waiting for sync")
+        else
+            report((result==false and "Rejected" or "No unlock").." • "..reply:sub(1,32).." • "..distance.." studs")
+        end
+        print("[AtlasSlot] no unlock, honey delta",spent,"open cells",50-#state.lockedSlots())
+    end
     state.fillNewSlot=function(job,active)
         local function finish(reason)
             state.newSlot=nil
@@ -63444,34 +63513,13 @@ do
 						controls["Hive Slot"].Text = "Next hive slot: " .. formatNumber(amount)
 					end
 
-					if amount < localPlayer.CoreStats.Honey.Value and os.clock()>=(state.slotRetryAt or 0) then
+					if amount <= localPlayer.CoreStats.Honey.Value and os.clock()>=(state.slotRetryAt or 0) then
                         local before=state.slotCount(playerData)
                         local hive=state.hive
                         local settings=cfg.toys.slotTargets
                         local locked=cfg.toys.planHatch and state.lockedSlots()
-                        logger.log("Purchasing hive slot")
-						goTo(locations.Mountaintop, "Mountaintop")
-						task.wait(0.25)
-
-						if not stillActive() or hive~=state.hive then return end
-                        if gameApi:Event("ItemPackageEvent", "Purchase", slotPackage) then
-							progression.time = nil
-							gameApi:CacheUpdate()
-                            state.slotRetryAt=os.clock()+3
-                        else
-                            state.slotRetryAt=os.clock()+12
-                            task.wait(0.5)
-                            gameApi:CacheUpdate()
-                        end
-                        if not stillActive() or hive~=state.hive then return end
-                        for attempt=1,8 do
-                            if state.slotCount(gameApi:Cache())>before then break end
-                            task.wait(0.25)
-                            if not stillActive() or hive~=state.hive then return end
-                            if attempt%4==0 then gameApi:CacheUpdate() end
-                        end
-                        local now=state.slotCount(gameApi:Cache())
-                        if now==before+1 then
+                        if state.trySlot(slotPackage,before,hive,stillActive) then
+                            local now=before+1
                             controls["Hive Slot"].Text="Bought slot "..now
                             if locked and cfg.toys.planHatch and settings==cfg.toys.slotTargets then
                                 local target=state.beeChoices(state.slotTargets()[tostring(now)])
@@ -63483,8 +63531,7 @@ do
                             progression:Handle()
                             return
                         end
-                        controls["Hive Slot"].Text="Slot "..(before+1).." not confirmed"
-                        logger.warn("Atlas slot purchase",before+1,"open slots",now,"distance",distanceTo(locations.Mountaintop))
+                        return
                     end
                 elseif state.bees >= 25 and controls["Hive Slot"] then
 					controls["Hive Slot"].Text = "Next hive slot: 0?"
@@ -67727,6 +67774,7 @@ local combinedIconIds = {}
 			Progression.AddLabel("Default route is blue.")
 			controls["Next Item"] = Progression.AddLabel("Next item: ?")
 			controls["Hive Slot"] = Progression.AddLabel("Next hive slot: 0?")
+            controls["Slot Result"]=Progression.AddLabel("No slot attempts yet")
 			controls["Auto Progression"] = Progression.AddSwitch("Auto Progression", nil, "toys", "prog")
 			Progression.AddSwitch("Show Blender Messages", nil, "toys", "progblender")
 			controls["Star Amulet Status"] = Progression.AddLabel("Star amulet: ?")
