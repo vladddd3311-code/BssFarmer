@@ -52552,6 +52552,33 @@ end
             return zone and zone.Name
         end
         local nextGlitterCheck=0
+        local function alreadyGlittered(p)
+            if cache.glitterUsed[p.name]==p.field then return true end
+            local bulb=p.percent.Parent
+            if not bulb or not bulb.Parent then return true end
+            local detected=bulb:GetAttribute("Glittered")==true or bulb:GetAttribute("HasGlitter")==true
+            for _,fx in ipairs(bulb:GetDescendants()) do
+                local name=fx.Name:lower()
+                if fx:IsA("BoolValue") and fx.Value and (name=="glitter" or name=="glittered" or name=="hasglitter") then
+                    detected=true
+                    break
+                end
+                if not (fx:IsA("ParticleEmitter") or fx:IsA("Sparkles")) or not fx.Enabled then continue end
+                local node,shine,spores=fx,fx:IsA("Sparkles"),false
+                while node and node~=bulb do
+                    local part=node.Name:lower()
+                    if part:find("spore",1,true) or part:find("puffshroom",1,true) then spores=true end
+                    if part:find("glitter",1,true) or part:find("sparkle",1,true) then shine=true end
+                    node=node.Parent
+                end
+                if shine and not spores then detected=true;break end
+            end
+            if detected then
+                cache.glitterUsed[p.name]=p.field
+                saveConfig(true)
+            end
+            return detected
+        end
         state.planterGlitter=function()
             if state.stop or os.clock()<nextGlitterCheck then return end
             nextGlitterCheck=os.clock()+5
@@ -52560,7 +52587,7 @@ end
             cache.glitterUsed=cache.glitterUsed or {}
             local best,lowest,nectar=nil,1,nil
             for _,p in ipairs(tracked.planters) do
-                if not p.name or not p.field or cache.glitterUsed[p.name]==p.field or not availableFields[p.field] or not p.percent or p.percent.Value>=1 then continue end
+                if not p.name or not p.field or not availableFields[p.field] or not p.percent or p.percent.Value>=1 or alreadyGlittered(p) then continue end
                 for _,name in ipairs({"Comforting","Motivating","Satisfying","Refreshing","Invigorating"}) do
                     if cfg.planters["glitter"..name] and table.find(planterInfo[name:lower()],p.field) then
                         local bar=buffs.Nectar[name]
@@ -52583,7 +52610,7 @@ end
                 local recent=cache.Materials.glitter
                 if recent and os.time()-(recent.time or 0)<905 then return end
                 local before=gameApi:Cache().Eggs.Glitter or 0
-                if before<1 or not inventory:Use("Glitter") then return end
+                if before<1 or alreadyGlittered(best) or not inventory:Use("Glitter") then return end
                 -- A delayed inventory update must not trigger another use on this planting.
                 cache.glitterUsed[best.name]=best.field
                 saveConfig(true)
@@ -69494,7 +69521,7 @@ Are you sure you want to enable it?]])
 								end
 							elseif (P == "Decal" or P == "Texture") and p.Texture ~= "rbxassetid://3581259086" and not p:IsDescendantOf(L) and not p:IsDescendantOf(y) and (not state.hive or not p:IsDescendantOf(state.hive)) and (not o or not p:IsDescendantOf(o)) and not p:IsDescendantOf(Z) then
 								p:Destroy()
-							elseif P == "ParticleEmitter" and p.Name ~= "PuffshroomSpores" and not p:IsDescendantOf(Z) then
+							elseif P == "ParticleEmitter" and p.Name ~= "PuffshroomSpores" and not p:IsDescendantOf(workspace.Planters) and not p:IsDescendantOf(Z) then
 								p:Destroy()
 							end
 						end
