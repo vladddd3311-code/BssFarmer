@@ -182,6 +182,7 @@ local cfg = {
 	},
 	antilag = {
 		resourceSaver = false,
+        lowEffects = false, background3D = false,
 		honeytokens = false,
 		tokens = false,
 		particles = false,
@@ -69100,7 +69101,74 @@ input.Text=""; render()
 				local antiLagFolder = debug_.AddFolder("Anti Lag", true)
 				local detectedFolder = debug_.AddFolder("Detected Features")
 
-				antiLagFolder.AddSwitch("CPU / RAM Saver", function(enabled)
+				do
+                    local effects,watchers={},{}
+                    local cameraWatch
+                    local function restoreEffects()
+                        if cameraWatch then cameraWatch:Disconnect();cameraWatch=nil end
+                        for _,watch in ipairs(watchers) do watch:Disconnect() end
+                        table.clear(watchers)
+                        for fx in pairs(effects) do
+                            if fx.Parent and not fx.Enabled then fx.Enabled=true end
+                        end
+                        table.clear(effects)
+                    end
+                    local function reduce(fx)
+                        if (fx:IsA("BloomEffect") or fx:IsA("DepthOfFieldEffect") or fx:IsA("SunRaysEffect") or fx:IsA("BlurEffect"))
+                            and fx.Enabled then
+                            effects[fx]=true
+                            fx.Enabled=false
+                        end
+                    end
+                    local function watchCamera()
+                        if cameraWatch then cameraWatch:Disconnect();cameraWatch=nil end
+                        local camera=workspace.CurrentCamera
+                        if not camera then return end
+                        cameraWatch=camera.ChildAdded:Connect(reduce)
+                        for _,fx in ipairs(camera:GetChildren()) do reduce(fx) end
+                    end
+                    local function lowEffects(on)
+                        restoreEffects()
+                        if not on then return end
+                        watchers[1]=Lighting.ChildAdded:Connect(reduce)
+                        watchers[2]=workspace:GetPropertyChangedSignal("CurrentCamera"):Connect(watchCamera)
+                        for _,fx in ipairs(Lighting:GetChildren()) do reduce(fx) end
+                        watchCamera()
+                    end
+                    effects=setmetatable(effects,{__mode="k"})
+                    ScreenGui.Destroying:Connect(restoreEffects)
+                    antiLagFolder.AddSwitch("Low Effects",lowEffects,"antilag","lowEffects",
+                        {Tooltip="Disable bloom, sun rays, depth of field and blur. Keeps planter particles visible."})
+                end
+                do
+                    local away,background,manual,wasPaused=false,false,false,false
+                    local function render()
+                        local paused=manual or (background and away)
+                        if paused==wasPaused then return end
+                        RunService:Set3dRenderingEnabled(not paused)
+                        wasPaused=paused
+                    end
+                    state.setManualRenderingOff=function(on)
+                        manual=on
+                        render()
+                    end
+                    connections:Add("atlasAway",UserInputService.WindowFocusReleased:Connect(function()
+                        away=true
+                        if background then render() end
+                    end))
+                    connections:Add("atlasBack",UserInputService.WindowFocused:Connect(function()
+                        away=false
+                        if background then render() end
+                    end))
+                    ScreenGui.Destroying:Connect(function()
+                        if manual or (background and away) then RunService:Set3dRenderingEnabled(true) end
+                    end)
+                    antiLagFolder.AddSwitch("Pause 3D in Background",function(on)
+                        background=on
+                        render()
+                    end,"antilag","background3D",{Tooltip="Pause 3D when Roblox loses focus. Return to the window to resume."})
+                end
+                antiLagFolder.AddSwitch("CPU / RAM Saver", function(enabled)
 					logger.setResourceSaver(enabled)
 					threads:Cancel("resourceSaver")
 					if enabled then
@@ -69841,7 +69909,7 @@ Are you sure you want to enable it?]])
 				destroyTexturesSwitch.Set(cfg.antilag.textures)
 
 				antiLagFolder.AddSwitch("Disable 3D Rendering", function(n)
-					RunService:Set3dRenderingEnabled(not n)
+					state.setManualRenderingOff(n)
 
 					if n then
 						local n = Instance.new("Frame")
