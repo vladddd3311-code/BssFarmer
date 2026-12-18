@@ -69104,36 +69104,29 @@ input.Text=""; render()
                 end
                 do
                     local manual,away,enabled,closed=false,false,false,false
-                    local paused,revision,lastResume=false,0,-math.huge
-                    local function renderPause(wanted)
-                        if paused==wanted then return end
-                        local ok,err=pcall(function()
-                            RunService:Set3dRenderingEnabled(not wanted)
-                        end)
-                        if ok then
-                            paused=wanted
-                            if not paused then lastResume=os.clock() end
-                        else
-                            enabled=false
-                            warn("Atlas 3D rendering",err)
-                            if not closed then ui.Notify("Anti Lag","3D switch failed. Background pause stopped.") end
-                        end
-                    end
+                    local paused,pending,lastResume=false,nil,-math.huge
                     local function update()
-                        revision+=1
-                        if closed then renderPause(false); return end
-                        if manual then renderPause(true); return end
-                        if not enabled or not away then renderPause(false); return end
-                        if paused then return end
-                        local ticket=revision
-                        local delaySeconds=math.max(3,8-(os.clock()-lastResume))
-                        task.delay(delaySeconds,function()
-                            if ticket~=revision then return end
-                            RunService.Heartbeat:Wait()
-                            if ticket==revision and not closed and enabled and away and not manual then
-                                renderPause(true)
+                        if pending then task.cancel(pending); pending=nil end
+                        local wanted=not closed and (manual or (enabled and away))
+                        if wanted==paused then return end
+                        local function apply(attempt)
+                            pending=nil
+                            local ok,err=pcall(function()
+                                RunService:Set3dRenderingEnabled(not wanted)
+                            end)
+                            if ok then
+                                paused=wanted
+                                if not paused then lastResume=os.clock() end
+                            elseif not wanted and not closed and attempt<3 then
+                                pending=task.delay(0.5,apply,attempt+1)
+                            else
+                                warn("Atlas 3D rendering",err)
+                                if not closed then ui.Notify("Anti Lag","3D switch failed. Check manual rendering.") end
                             end
-                        end)
+                        end
+                        if closed or manual then apply(1); return end
+                        local delaySeconds=wanted and math.max(3,8-(os.clock()-lastResume)) or 0.2
+                        pending=task.delay(delaySeconds,apply,1)
                     end
                     state.setManualRenderingOff=function(on)
                         manual=on
@@ -69143,7 +69136,7 @@ input.Text=""; render()
                         if not closed and not away then away=true; update() end
                     end))
                     connections:Add("atlasBack",UserInputService.WindowFocused:Connect(function()
-                        if not closed then away=false; update() end
+                        if not closed and away then away=false; update() end
                     end))
                     ScreenGui.Destroying:Connect(function()
                         closed=true
@@ -69895,23 +69888,8 @@ Are you sure you want to enable it?]])
 				destroyTexturesSwitch.Set(cfg.antilag.textures)
 
 				antiLagFolder.AddSwitch("Disable 3D Rendering", function(n)
-					state.setManualRenderingOff(n)
-
-					if n then
-						local n = Instance.new("Frame")
-						n.Size = UDim2.new(1, 0, 1, 0)
-						n.BackgroundColor3 = Color3.new(0, 0, 0)
-						n.BorderSizePixel = 0
-						n.ZIndex = 0
-						n.Parent = ScreenGui
-					else
-						local n = ScreenGui:FindFirstChild("Frame")
-
-						if n then
-							n:Destroy()
-						end
-					end
-				end, "antilag", "norender")
+                    state.setManualRenderingOff(n)
+                end, "antilag", "norender")
 
 				antiLagFolder.AddSwitch("Hide Other Players", function(n)
 					if n and not connections:Get("antilagplayers") then
