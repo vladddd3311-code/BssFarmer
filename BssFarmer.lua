@@ -62931,13 +62931,14 @@ do
         return door and not door.CanCollide
     end
     state.purchaseTick=function()
-        if not (cfg.toys.prog and cfg.toys.customPlan) then return end
-        if remoteData.time and os.clock()-remoteData.time<(state.newSlot and 0.8 or 3) then
+        if not cfg.toys.customPlan or not cfg.autofarm.enabled or state.stop then return end
+        if state.customTime and os.clock()-state.customTime<(state.newSlot and 0.8 or 3) then
             return state.newSlot~=nil and state.purchaseBusy
         end
         state.purchaseBusy=false
         state.purchaseStatus=nil
-        local ok,err=pcall(remoteData.Handle,remoteData)
+        state.customTime=os.clock()
+        local ok,err=pcall(remoteData.Handle,remoteData,true)
         if ok then return state.purchaseBusy end
         state.purchaseBusy=false
         if not ok then
@@ -63399,15 +63400,16 @@ do
 				end
 			end
 		end,
-		Handle = function(progression)
-			if progression.time then
+		Handle = function(progression,custom)
+            if not custom and cfg.toys.customPlan then return end
+			if not custom and progression.time then
 				local time = progression.time
 				if os.clock() - time < 3 then
 					return
 				end
 			end
 
-			progression.time = os.clock()
+			if not custom then progression.time = os.clock() end
             state.purchaseStep=nil
 			local playerData = gameApi:Cache()
 			local honeycomb = playerData.Honeycomb
@@ -63416,7 +63418,7 @@ do
 			local hasEmptyCell = nil
 			local blenderQueue = {}
 			local ipairs_ = ipairs
-			local route = cfg.toys.customPlan and {} or cfg.toys.route or progression.default
+			local route = custom and {} or cfg.toys.route or progression.default
 
 			for _, routeStep in ipairs_(route) do
 				if not (routeStep.Type ~= "Bees" or type(routeStep.Data) ~= "number") then
@@ -63431,7 +63433,7 @@ do
 				end
 			end
 
-			if not cfg.toys.customPlan and (not data or cellCount < data) then
+			if not custom and (not data or cellCount < data) then
 				for i = 1, 5 do
 					if not hasEmptyCell then
 						for i2 = 1, 10 do
@@ -63564,7 +63566,7 @@ do
 			local ipairs_2 = ipairs
 			local route2 = cfg.toys.route or progression.default
 
-			local custom=cfg.toys.customPlan
+			-- Keep the route fixed while travelling to a shop.
             local planVersion=cfg.toys.purchasePlan
             local slots
             if custom then
@@ -63578,7 +63580,7 @@ do
                 controls["Hive Slot"].Text="Hive slots: "..slots
             end
             local function stillActive()
-                return cfg.toys.prog and cfg.autofarm.enabled and (custom or cfg.toys.enabled) and cfg.toys.customPlan==custom and cfg.toys.purchasePlan==planVersion
+                return custom and cfg.toys.customPlan and cfg.autofarm.enabled and not state.stop and cfg.toys.purchasePlan==planVersion
             end
             if state.newSlot then
                 if custom then
@@ -63806,7 +63808,8 @@ do
 
 							if not itemList then
 								logger.warn("Unknown progression item:", nextItem)
-								controls["Auto Progression"].Set(false)
+								if custom then state.purchaseStatus="Unknown item: "..tostring(nextItem); continue end
+                                controls["Auto Progression"].Set(false)
 								error("return", 0)
 							end
 
@@ -67893,6 +67896,10 @@ local combinedIconIds = {}
                 local editor=toys.AddFolder("Custom Progression",true)
 
 
+                controls["Custom Progression"]=editor.AddSwitch("Enable Custom Progression",function()
+                    state.customTime=nil
+                    state.purchaseStatus=nil
+                end,"toys","customPlan",{Tooltip="Requires Autofarm only. While enabled, this plan takes priority over Auto Progression."})
                 local nextPurchase=editor.AddLabel("Next: ...")
                 local why=editor.AddLabel("")
                 local function refreshPurchase()
@@ -67901,7 +67908,7 @@ local combinedIconIds = {}
                     local plan=state.readPlan()
                     local pending,slots=state.pendingPlan(plan,remoteData.items,data,cfg.toys.buyAvailable)
                     local nextGoal=pending[1]
-                    if cfg.toys.customPlan and cfg.toys.buyAvailable and cfg.toys.prog
+                    if cfg.toys.customPlan and cfg.toys.buyAvailable
                         and state.purchaseVersion==cfg.toys.purchasePlan then
                         for _,goal in ipairs(pending) do
                             if goal.Data==state.purchaseChoice then nextGoal=goal;break end
@@ -67913,13 +67920,13 @@ local combinedIconIds = {}
                     end
                     if nextPurchase.Text~=text then nextPurchase.Text=text end
                     why.Text=not cfg.toys.customPlan and "Custom plan off" or
-                        not cfg.toys.prog and "Auto Progression off" or not cfg.autofarm.enabled and "Autofarm off" or
+                        not cfg.autofarm.enabled and "Autofarm off" or
                         state.stop and "Paused" or state.purchaseStatus or (nextGoal and "Checking shops" or "")
                 end
                 threads:Add("CustomPurchasePreview",function()
                     repeat refreshPurchase() until not task.wait(1)
                 end)
-                editor.AddSwitch("Use Custom Plan",nil,"toys","customPlan",{Tooltip="Runs with Autofarm and Auto Progression, even when Auto Toys is off."})
+
                 editor.AddSwitch("Buy When Possible",nil,"toys","buyAvailable",{Tooltip="Try an affordable hive slot first, then equipment. Off follows plan order."})
 
                 editor.AddSwitch("Craft Missing Items",nil,"toys","planCraft",{Tooltip="Use Blender for missing ingredients. No ticket speedups."})
@@ -67973,7 +67980,7 @@ local combinedIconIds = {}
                         cfg.toys.slotTargets=HttpService:JSONEncode(targets)
                         cfg.toys.slotLevels=HttpService:JSONEncode(levels)
                         refreshPurchase()
-                        remoteData.time=nil
+                        state.customTime=nil
                         saveConfig()
                         render()
                     end
