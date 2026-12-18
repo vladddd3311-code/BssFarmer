@@ -182,7 +182,7 @@ local cfg = {
 	},
 	antilag = {
 		resourceSaver = false,
-        lowEffects = false, backgroundFPS = false,
+        lowEffects = false, delayedBackground3D = false,
 		honeytokens = false,
 		tokens = false,
 		particles = false,
@@ -69161,32 +69161,43 @@ input.Text=""; render()
                 end
                 do
                     local manual,away,enabled,closed=false,false,false,false
-                    local previous,revision=nil,0
-                    local function restore()
-                        if previous==nil then return end
-                        local ok,current=pcall(getfpscap)
-                        if ok and current~=20 then previous=nil; return end
-                        if pcall(setfpscap,previous) then previous=nil end
+                    local paused,revision,lastResume=false,0,-math.huge
+                    local function renderPause(wanted)
+                        if paused==wanted then return end
+                        local ok,err=pcall(function()
+                            RunService:Set3dRenderingEnabled(not wanted)
+                        end)
+                        if ok then
+                            paused=wanted
+                            if not paused then lastResume=os.clock() end
+                        else
+                            enabled=false
+                            warn("Atlas 3D rendering",err)
+                            if not closed then ui.Notify("Anti Lag","3D switch failed. Background pause stopped.") end
+                        end
                     end
                     local function update()
                         revision+=1
-                        if closed or not enabled or not away or manual then restore(); return end
+                        if closed then renderPause(false); return end
+                        if manual then renderPause(true); return end
+                        if not enabled or not away then renderPause(false); return end
+                        if paused then return end
                         local ticket=revision
-                        task.delay(2,function()
-                            if ticket~=revision or previous~=nil then return end
-                            local ok,cap=pcall(getfpscap)
-                            if not ok or type(cap)~="number" or cap<=20 or cap>=math.huge then return end
-                            if pcall(setfpscap,20) then previous=cap end
+                        local delaySeconds=math.max(3,8-(os.clock()-lastResume))
+                        task.delay(delaySeconds,function()
+                            if ticket~=revision then return end
+                            RunService.Heartbeat:Wait()
+                            if ticket==revision and not closed and enabled and away and not manual then
+                                renderPause(true)
+                            end
                         end)
                     end
                     state.setManualRenderingOff=function(on)
-                        if manual==on then return end
-                        RunService:Set3dRenderingEnabled(not on)
                         manual=on
                         update()
                     end
                     connections:Add("atlasAway",UserInputService.WindowFocusReleased:Connect(function()
-                        if not closed then away=true; update() end
+                        if not closed and not away then away=true; update() end
                     end))
                     connections:Add("atlasBack",UserInputService.WindowFocused:Connect(function()
                         if not closed then away=false; update() end
@@ -69194,13 +69205,11 @@ input.Text=""; render()
                     ScreenGui.Destroying:Connect(function()
                         closed=true
                         update()
-                        if manual then RunService:Set3dRenderingEnabled(true) end
                     end)
-                    antiLagFolder.AddSwitch("Background FPS Limit",function(on)
-                        enabled=on and type(getfpscap)=="function" and type(setfpscap)=="function"
-                        if on and not enabled then ui.Notify("Anti Lag","FPS limit unavailable") end
+                    antiLagFolder.AddSwitch("Pause 3D in Background",function(on)
+                        enabled=on
                         update()
-                    end,"antilag","backgroundFPS",{Tooltip="Limit to 20 FPS after 2 seconds in background. Requires FPS cap support."})
+                    end,"antilag","delayedBackground3D",{Tooltip="Pause 3D after 3 seconds away. After resuming, wait at least 8 seconds before pausing again."})
                 end
                 antiLagFolder.AddSwitch("CPU / RAM Saver", function(enabled)
 					logger.setResourceSaver(enabled)
