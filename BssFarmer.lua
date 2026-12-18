@@ -52535,27 +52535,48 @@ end
             local zone=getFieldAt(getRootPart().Position)
             return zone and zone.Name
         end
-        local pendingGlitter=setmetatable({},{__mode="k"})
-        local function tryPlanterGlitter()
-            if not cfg.planters.useGlitter or state.stop then return end
-            local field=planterFieldName()
+        local nextGlitterCheck=0
+        state.planterGlitter=function()
+            if not cfg.planters.useGlitter or state.stop or os.clock()<nextGlitterCheck then return end
+            nextGlitterCheck=os.clock()+5
+            local last=cache.Materials.glitter
+            if last and os.time()-(last.time or 0)<905 then return end
+            local best,lowest=nil,1
             for _,p in ipairs(tracked.planters) do
-                if pendingGlitter[p] and os.clock()>=pendingGlitter[p] and p.field==field and field then
-                    if p.percent and p.percent.Value>=1 then pendingGlitter[p]=nil; continue end
-                    pendingGlitter[p]=os.clock()+15
-                    local before=gameApi:Cache().Eggs.Glitter or 0
-                    if before>0 and inventory:Has({Glitter=1},true,true) and planterFieldName()==field
-                        and cfg.planters.useGlitter and inventory:Use("Glitter") then
-                        task.wait(0.6)
-                        gameApi:CacheUpdate()
-                        if (gameApi:Cache().Eggs.Glitter or 0)>=before then return end
-                        pendingGlitter[p]=nil
-                        cache.Materials.glitter={field=field,time=os.time()}
-                        saveConfig(true)
+                if not p.field or not availableFields[p.field] or not p.percent or p.percent.Value>=1 then continue end
+                for _,name in ipairs({"Comforting","Motivating","Satisfying","Refreshing","Invigorating"}) do
+                    if table.find(planterInfo[name:lower()],p.field) then
+                        local bar=buffs.Nectar[name]
+                        local level=bar and bar.Size.Y.Scale or 0
+                        if level<lowest then best,lowest=p,level end
+                        break
                     end
-                    return
                 end
             end
+            if not best or not inventory:Has({Glitter=1},true,true) then return end
+            local previous,title=currentFieldName,state.taskTitle
+            if not previous then return end
+            nextGlitterCheck=os.clock()+60
+            local ok,err=pcall(function()
+                state.taskTitle="Glitter • "..best.field
+                setField(best.field)
+                goToField()
+                if state.stop or not cfg.planters.useGlitter or not cfg.autofarm.enabled or
+                    planterFieldName()~=best.field or not table.find(tracked.planters,best) or best.percent.Value>=1 then return end
+                local recent=cache.Materials.glitter
+                if recent and os.time()-(recent.time or 0)<905 then return end
+                local before=gameApi:Cache().Eggs.Glitter or 0
+                if before<1 or not inventory:Use("Glitter") then return end
+                task.wait(0.7)
+                gameApi:CacheUpdate()
+                if (gameApi:Cache().Eggs.Glitter or 0)<before then
+                    cache.Materials.glitter={field=best.field,time=os.time()}
+                    saveConfig(true)
+                end
+            end)
+            state.taskTitle=title
+            setField(previous)
+            if not ok and err~="return" then logger.warn("Planter Glitter",err) end
         end
         local function plantMonthly(planterName, fieldName, suffix)
 			local ok = not inventory.time[planterName]
@@ -52580,12 +52601,7 @@ end
 						RunService.Heartbeat:Wait()
 					end
 
-					local planted=findPlanter(planterName)
-                    if planted and planted.field==fieldName and cfg.planters.useGlitter then
-                        pendingGlitter[planted]=0
-                        tryPlanterGlitter()
-                    end
-                    return true
+					                    return true
 				end
 			end
 		end
@@ -52700,7 +52716,7 @@ end
 		end
 
 		planterRewards = function()
-            tryPlanterGlitter()
+
 			local busyPlanters = {}
 			local lastcycle = nil
 
@@ -62838,6 +62854,24 @@ do
             job.bondPerTreat=(after.Bond-bond)/amount
         end
     end
+    state.slotCount=function(data)
+        local purchases=(data.Totals or {}).Purchases or {}
+        local bought=tonumber(purchases.HiveSlots)
+        if bought then return 25+bought end
+        -- Older saves can omit the purchase counter. Only trust a fully loaded hive.
+        local cells=state.hive and state.hive:FindFirstChild("Cells")
+        if not cells then return 25 end
+        local open=0
+        for x=1,5 do
+            for y=1,10 do
+                local cell=cells:FindFirstChild("C"..x..","..y)
+                local lock=cell and cell:FindFirstChild("CellLocked")
+                if not lock then return 25 end
+                if not lock.Value then open+=1 end
+            end
+        end
+        return math.max(25,open)
+    end
     state.purchaseRetry={}
     state.purchaseGate=function(name)
         local gate=workspace.Gates:FindFirstChild(name)
@@ -62890,7 +62924,7 @@ do
                 found=p
             end
         end
-        if not found or 25+(data.Totals.Purchases.HiveSlots or 0)~=job.slot then
+        if not found or state.slotCount(data)~=job.slot then
             controls["Hive Slot"].Text="Confirming slot "..job.slot
             if os.clock()-job.start>12 then finish("Slot purchase unconfirmed") end
             return
@@ -62983,7 +63017,7 @@ do
         local out={}
         local totals=playerData.Totals or {}
         local purchases=totals.Purchases or {}
-        local slots=25+(purchases.HiveSlots or 0)
+        local slots=state.slotCount(playerData)
         for _,target in ipairs(plan) do
             if type(target)=="number" then
                 if slots<target then table.insert(out,{Type="Slots",Data=target}) end
@@ -63513,7 +63547,7 @@ do
                     end
                     local package={Category="HiveSlot",Amount=1}
                     local cost=secureCall(gameApi.ItemPackages.GetCost,package,playerData)
-                    local price=cost and (cost.Amount or (cost[1] and cost[1].Amount))
+                    local price=type(cost)=="number" and cost or cost and (cost.Amount or (cost[1] and cost[1].Amount))
                     if not price or price<=0 then
                         state.purchaseStatus="Slot price unavailable"
                         continue
@@ -63522,7 +63556,7 @@ do
                     controls["Hive Slot"].Text=label
                     local honey=localPlayer.CoreStats.Honey.Value
                     if honey<price then
-                        state.purchaseStatus="Need +"..formatNumber(price-honey).." honey"
+                        state.purchaseStatus="Slot "..(slots+1).." needs +"..formatNumber(price-honey).." honey"
                         continue
                     end
                     local locked=cfg.toys.planHatch and state.lockedSlots()
@@ -63539,14 +63573,14 @@ do
                     if not stillActive() or state.stop then return end
                     gameApi:CacheUpdate()
                     local fresh=gameApi:Cache()
-                    if 25+(fresh.Totals.Purchases.HiveSlots or 0)~=slots or localPlayer.CoreStats.Honey.Value<price then return end
+                    if state.slotCount(fresh)~=slots or localPlayer.CoreStats.Honey.Value<price then return end
                     local target=state.beeChoices(state.slotTargets()[tostring(slots+1)])
                     state.purchaseRetry["Hive slot"]=os.clock()+20
                     gameApi:Event("ItemPackageEvent","Purchase",package)
                     task.wait(0.5)
                     gameApi:CacheUpdate()
-                    local confirmed=25+(gameApi:Cache().Totals.Purchases.HiveSlots or 0)==slots+1
-                    if locked and cfg.toys.planHatch and (confirmed or gameApi:Cache().Totals.Purchases.HiveSlots==slots-25) then
+                    local confirmed=state.slotCount(gameApi:Cache())==slots+1
+                    if locked and cfg.toys.planHatch and (confirmed or state.slotCount(gameApi:Cache())==slots) then
                         state.newSlot={slot=slots+1,locked=locked,hive=state.hive,start=os.clock(),used=0,
                             settings=cfg.toys.slotTargets,limit=cfg.toys.planLimit,
                             level=state.slotLevels()[tostring(slots+1)],
@@ -64506,7 +64540,9 @@ do
 
 			reportStatus(1, currentFieldName)
 			if options.questField or options.gooquest then state.taskTitle = "Quest • " .. tostring(currentFieldName) end
-			goToField()
+			state.planterGlitter()
+            if state.stop or not cfg.autofarm.enabled then return end
+            goToField()
 
 			if currentFieldName ~= "Mountain Top Field" or not tracked.mondo then
 				if cfg.combat.avoidmobs then
@@ -67105,7 +67141,7 @@ local combinedIconIds = {}
 				local planterFolders = {}
 				local cycleFolders = {}
 				local Nectar = nil
-				Planters.AddSwitch("Auto Use Glitter",nil,"planters","useGlitter",{Tooltip="Once per new Atlas planting, while on its field."})
+				Planters.AddSwitch("Auto Use Glitter",nil,"planters","useGlitter",{Tooltip="Visit the growing planter with the least nectar, use Glitter and return to farming."})
                 controls["Auto Planters"] = Planters.AddSwitch("Auto Planters", nil, "planters", "enabled")
 
 				Planters.AddDropdown("Method", { "Manual", "Nectar", "Cycles" }, nil, function(n)
