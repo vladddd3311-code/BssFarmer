@@ -387,7 +387,11 @@ local cfg = {
 	planters = {
 		enabled = false,
 		method = "Manual",
-        useGlitter=false,
+        glitterComforting=false,
+        glitterMotivating=false,
+        glitterSatisfying=false,
+        glitterRefreshing=false,
+        glitterInvigorating=false,
         manual = {
 			farmfield = false,
 			planter1 = {
@@ -1394,7 +1398,11 @@ state.webAllowed={
     ["planter3.harvestat"]=true,
     ["planter3.harvestaftertime"]=true,
     ["planter3.timetoharvest"]=true,
-    ["planters.useGlitter"]=true,
+    ["planters.glitterComforting"]=true,
+    ["planters.glitterMotivating"]=true,
+    ["planters.glitterSatisfying"]=true,
+    ["planters.glitterRefreshing"]=true,
+    ["planters.glitterInvigorating"]=true,
 }
 state.bindWeb=function(group,key,api,kind,lo,hi)
     local source=type(group)=="string" and cfg[group] or group
@@ -6560,7 +6568,11 @@ do
 
 				for i, planter in ipairs(tracked.planters) do
 					if planter.name == planterName then
-						table.remove(tracked.planters, i)
+						if cache.glitterUsed and cache.glitterUsed[planter.name]==planter.field then
+                            cache.glitterUsed[planter.name]=nil
+                            task.defer(function() if state then saveConfig(true) end end)
+                        end
+                        table.remove(tracked.planters, i)
 						break
 					end
 				end
@@ -52527,7 +52539,11 @@ end
 			end
 
 			local stats = discord.stats
-			stats["Total Planters"] = stats["Total Planters"] + 1
+			if cache.glitterUsed and cache.glitterUsed[planterData.name] then
+                cache.glitterUsed[planterData.name]=nil
+                saveConfig(true)
+            end
+            stats["Total Planters"] = stats["Total Planters"] + 1
 			farmFor({ loot = true }, planterData.name == "The Planter Of Plenty" and 50 or 40, 4)
 		end
 
@@ -52537,18 +52553,19 @@ end
         end
         local nextGlitterCheck=0
         state.planterGlitter=function()
-            if not cfg.planters.useGlitter or state.stop or os.clock()<nextGlitterCheck then return end
+            if state.stop or os.clock()<nextGlitterCheck then return end
             nextGlitterCheck=os.clock()+5
             local last=cache.Materials.glitter
             if last and os.time()-(last.time or 0)<905 then return end
-            local best,lowest=nil,1
+            cache.glitterUsed=cache.glitterUsed or {}
+            local best,lowest,nectar=nil,1,nil
             for _,p in ipairs(tracked.planters) do
-                if not p.field or not availableFields[p.field] or not p.percent or p.percent.Value>=1 then continue end
+                if not p.name or not p.field or cache.glitterUsed[p.name]==p.field or not availableFields[p.field] or not p.percent or p.percent.Value>=1 then continue end
                 for _,name in ipairs({"Comforting","Motivating","Satisfying","Refreshing","Invigorating"}) do
-                    if table.find(planterInfo[name:lower()],p.field) then
+                    if cfg.planters["glitter"..name] and table.find(planterInfo[name:lower()],p.field) then
                         local bar=buffs.Nectar[name]
                         local level=bar and bar.Size.Y.Scale or 0
-                        if level<lowest then best,lowest=p,level end
+                        if level<lowest then best,lowest,nectar=p,level,name end
                         break
                     end
                 end
@@ -52561,12 +52578,15 @@ end
                 state.taskTitle="Glitter • "..best.field
                 setField(best.field)
                 goToField()
-                if state.stop or not cfg.planters.useGlitter or not cfg.autofarm.enabled or
+                if state.stop or not cfg.planters["glitter"..nectar] or cache.glitterUsed[best.name]==best.field or not cfg.autofarm.enabled or
                     planterFieldName()~=best.field or not table.find(tracked.planters,best) or best.percent.Value>=1 then return end
                 local recent=cache.Materials.glitter
                 if recent and os.time()-(recent.time or 0)<905 then return end
                 local before=gameApi:Cache().Eggs.Glitter or 0
                 if before<1 or not inventory:Use("Glitter") then return end
+                -- A delayed inventory update must not trigger another use on this planting.
+                cache.glitterUsed[best.name]=best.field
+                saveConfig(true)
                 task.wait(0.7)
                 gameApi:CacheUpdate()
                 if (gameApi:Cache().Eggs.Glitter or 0)<before then
@@ -52600,8 +52620,11 @@ end
 					while not findPlanter(planterName) and os.clock() - now < 2 do
 						RunService.Heartbeat:Wait()
 					end
-
-					                    return true
+                    if findPlanter(planterName) and cache.glitterUsed and cache.glitterUsed[planterName] then
+                        cache.glitterUsed[planterName]=nil
+                        saveConfig(true)
+                    end
+                    return true
 				end
 			end
 		end
@@ -67141,7 +67164,7 @@ local combinedIconIds = {}
 				local planterFolders = {}
 				local cycleFolders = {}
 				local Nectar = nil
-				Planters.AddSwitch("Auto Use Glitter",nil,"planters","useGlitter",{Tooltip="Visit the growing planter with the least nectar, use Glitter and return to farming."})
+
                 controls["Auto Planters"] = Planters.AddSwitch("Auto Planters", nil, "planters", "enabled")
 
 				Planters.AddDropdown("Method", { "Manual", "Nectar", "Cycles" }, nil, function(n)
@@ -67313,7 +67336,9 @@ local combinedIconIds = {}
 						end
 					end, nectar, string.lower(nectarName))
 
-					nectarControls[nectarName .. "p"] = Nectar.AddSlider("Priority", function()
+					Nectar.AddSwitch("Glitter • "..nectarName,nil,"planters","glitter"..nectarName,{Tooltip="Visit this nectar's field once per planter. Lowest nectar first."})
+
+                    nectarControls[nectarName .. "p"] = Nectar.AddSlider("Priority", function()
 						if not (not presetReady or applyingPreset) then
 							Preset.Set("Custom")
 						end
@@ -67472,7 +67497,7 @@ local combinedIconIds = {}
 				whitelistDropdown = Toys.AddDropdown("Gather Interrupt Whitelist", { "Combat", "Planters", "Toys" }, nil, nil, "toys", "intwhitelist", { Multiple = true, Width = 250 })
 
 				Toys.AddButton("Reset Timers", function()
-					cache = { Materials = {} }
+					cache = { Materials = {}, glitterUsed=cache.glitterUsed }
 					toyUse.time = {}
 					inventory.time = {}
 					saveConfig(true)
