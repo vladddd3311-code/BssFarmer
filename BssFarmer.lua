@@ -62956,6 +62956,15 @@ do
         if controls["Slot Result"] then controls["Slot Result"].Text=text end
         logger.log(text)
         print("[AtlasSlot]",text)
+        if writefile then pcall(writefile,"atlas/slot-status-"..localPlayer.UserId..".txt",text) end
+    end
+    state.slotPrice=function(cost)
+        if type(cost)=="number" and cost>0 then return cost end
+        if type(cost)~="table" then return end
+        if cost.Amount and cost.Amount>0 then return cost.Amount end
+        for _,entry in ipairs(cost) do
+            if entry.Category=="Honey" and entry.Amount and entry.Amount>0 then return entry.Amount end
+        end
     end
     state.trySlot=function(package,before,hive,active)
         local slot=before+1
@@ -62969,22 +62978,23 @@ do
         end
         if not active() or hive~=state.hive then report("Plan or hive changed"); return end
         if distanceTo(dest,true)>3 then walkTo(dest,2,2) end
-        local stable=0
-        for i=1,30 do
-            task.wait(0.1)
-            if not active() or hive~=state.hive then report("Plan or hive changed"); return end
-            if math.abs(getRootPart().AssemblyLinearVelocity.Y)<2 and distanceTo(dest,true)<=5 then
-                stable+=1
-                if stable>=4 then break end
-            else stable=0 end
+        local prompt=input:pressActivateButton()
+        local label=string.lower(tostring(prompt or ""))
+        if label:find("shop",1,true) and not label:find("exit",1,true) and not label:find("leave",1,true) then
+            if not active() or hive~=state.hive then return end
+            report("Opening shop")
+            input:pressActivateButton(true)
+            task.wait(0.8)
+        elseif distanceTo(dest,true)>6 then
+            report("Shop out of reach")
+            return
         end
-        if stable<4 then report("Outside shop • "..math.floor(distanceTo(dest)).." studs"); return end
         gameApi:CacheUpdate()
         local fresh=gameApi:Cache()
         if not active() or hive~=state.hive then report("Plan or hive changed"); return end
         if state.slotCount(fresh)~=before then report("Slot count changed"); return end
         local cost=secureCall(gameApi.ItemPackages.GetCost,package,fresh)
-        local amount=cost and (cost.Amount or cost[1] and cost[1].Amount)
+        local amount=state.slotPrice(cost)
         local honey=localPlayer.CoreStats.Honey.Value
         if not amount or amount<=0 then report("Price unavailable"); return end
         if honey<amount then report("Need +"..formatNumber(amount-honey).." honey"); return end
@@ -63492,7 +63502,7 @@ do
 				end
 			end
 
-			if not data or cellCount < data then
+			if not data or cellCount < data or state.slotCount(playerData)<math.min(data,50) then
 				for i = 1, 5 do
 					if not hasEmptyCell then
 						for i2 = 1, 10 do
@@ -63507,13 +63517,21 @@ do
 
 				if state.bees >= 25 and state.slotCount(playerData)<math.min(data or 50,50) then
 					local slotPackage = { Category = "HiveSlot", Amount = 1 }
-					local amount = secureCall(gameApi.ItemPackages.GetCost, slotPackage, playerData).Amount
+					local price=secureCall(gameApi.ItemPackages.GetCost,slotPackage,playerData)
+                    local amount=state.slotPrice(price)
+                    if not amount then
+                        state.slotReport(state.slotCount(playerData)+1,"Price unavailable")
+                        return
+                    end
 
 					if controls["Hive Slot"] then
 						controls["Hive Slot"].Text = "Next hive slot: " .. formatNumber(amount)
 					end
 
-					if amount <= localPlayer.CoreStats.Honey.Value and os.clock()>=(state.slotRetryAt or 0) then
+					if amount>localPlayer.CoreStats.Honey.Value then
+                        controls["Slot Result"].Text="Missing "..formatNumber(amount-localPlayer.CoreStats.Honey.Value).." honey"
+                    elseif os.clock()>=(state.slotRetryAt or 0) then
+                        state.slotRetryAt=os.clock()+10
                         local before=state.slotCount(playerData)
                         local hive=state.hive
                         local settings=cfg.toys.slotTargets
@@ -64176,9 +64194,6 @@ do
 
 			if not interrupt and not intwhitelist then
 				if toys.enabled then
-					if toys.prog then
-						remoteData:Handle()
-					end
 
 					if toys.wealthclock then
 						toyUse:Do("Wealth Clock")
@@ -64189,9 +64204,6 @@ do
 					v128()
 				end
 
-				if toys.enabled and toys.prog then
-					remoteData:Handle()
-				end
 
 				if not (not cfg.planters.enabled or not interrupt and not intwhitelist.Planters) then
 					planterRewards()
@@ -64686,8 +64698,16 @@ do
                     end
 
 					closePopups()
-
-					v127()
+                    if cfg.toys.enabled and cfg.toys.prog then
+                        local ok,err=pcall(remoteData.Handle,remoteData)
+                        if not ok then
+                            if err=="return" then error(err,0) end
+                            local msg=tostring(err):sub(1,140)
+                            controls["Slot Result"].Text="Progress error: "..msg
+                            warn("[AtlasSlot]",msg)
+                        end
+                    end
+                    v127()
 					v134()
 				end)
 
