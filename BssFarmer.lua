@@ -62906,20 +62906,34 @@ do
     state.slotCount=function(data)
         local purchases=(data.Totals or {}).Purchases or {}
         local bought=tonumber(purchases.HiveSlots)
-        if bought then return 25+bought end
-        -- Older saves can omit the purchase counter. Only trust a fully loaded hive.
+        local count=25+(bought or 0)
         local cells=state.hive and state.hive:FindFirstChild("Cells")
-        if not cells then return 25 end
+        if not cells then return count end
         local open=0
         for x=1,5 do
             for y=1,10 do
                 local cell=cells:FindFirstChild("C"..x..","..y)
                 local lock=cell and cell:FindFirstChild("CellLocked")
-                if not lock then return 25 end
+                if not lock then return count end
                 if not lock.Value then open+=1 end
             end
         end
-        return math.max(25,open)
+        return math.max(count,open)
+    end
+    state.unlockedCell=function(hive,locked)
+        local cells=hive and hive:FindFirstChild("Cells")
+        if not cells then return end
+        local found
+        for _,p in ipairs(locked) do
+            local cell=cells:FindFirstChild("C"..p.x..","..p.y)
+            local lock=cell and cell:FindFirstChild("CellLocked")
+            if not lock then return end
+            if not lock.Value then
+                if found then return nil,true end
+                found={cell=cell,x=p.x,y=p.y}
+            end
+        end
+        return found
     end
     state.purchaseGate=function(name)
         local gate=workspace.Gates:FindFirstChild(name)
@@ -62953,16 +62967,11 @@ do
         if not valid() then return finish("Hatching stopped") end
         gameApi:CacheUpdate()
         local data=gameApi:Cache()
-        local found=nil
-        for _,p in ipairs(job.locked) do
-            if not p.cell.CellLocked.Value then
-                if found then return finish("Multiple slots changed") end
-                found=p
-            end
-        end
+        local found,multiple=state.unlockedCell(job.hive,job.locked)
+        if multiple then return finish("Multiple slots changed") end
         if not found or state.slotCount(data)~=job.slot then
-            controls["Hive Slot"].Text="Confirming slot "..job.slot
-            if os.clock()-job.start>12 then finish("Slot purchase unconfirmed") end
+            controls["Hive Slot"].Text="Waiting for hive sync "..job.slot
+            if os.clock()-job.start>30 then finish("Hive changed, hatching stopped") end
             return
         end
         local function beeAt(comb)
@@ -63416,30 +63425,56 @@ do
 						controls["Hive Slot"].Text = "Next hive slot: " .. formatNumber(amount)
 					end
 
-					if amount <= localPlayer.CoreStats.Honey.Value then
-						logger.log("Purchasing hive slot")
-						goTo(locations.Mountaintop, "Mountaintop")
-						task.wait(0.25)
-
-						if not stillActive() then return end
+					if (state.slotRetryAt or 0)>os.clock() then
+                        controls["Hive Slot"].Text=state.slotReason or "Waiting for hive sync"
+                    elseif amount<=localPlayer.CoreStats.Honey.Value then
                         local before=state.slotCount(playerData)
-                        local locked=cfg.toys.planHatch and state.lockedSlots()
-                        local target=state.beeChoices(state.slotTargets()[tostring(before+1)])
-                        gameApi:Event("ItemPackageEvent", "Purchase", slotPackage)
-                        task.wait(0.5)
+                        local hive=state.hive
+                        local shop=workspace.Shops:FindFirstChild("Mountaintop")
+                        local pad=shop and (shop:FindFirstChild("Platform") or shop:FindFirstChild("Pad"))
+                        local dest=pad and pad:IsA("BasePart") and pad.Position or locations.Mountaintop
+                        controls["Hive Slot"].Text="Going to shop for slot "..(before+1)
+                        goTo(dest,"Mountaintop")
+                        task.wait(0.8)
                         gameApi:CacheUpdate()
-                        if locked and stillActive() then
-                            state.newSlot={slot=before+1,locked=locked,hive=state.hive,start=os.clock(),used=0,
-                                settings=cfg.toys.slotTargets,limit=cfg.toys.planLimit,level=state.slotLevels()[tostring(before+1)],
-                                target=#target>0 and target or nil}
+                        local fresh=gameApi:Cache()
+                        if not stillActive() or state.hive~=hive or state.slotCount(fresh)~=before then return end
+                        local locked=state.lockedSlots()
+                        if #locked~=50-before then
+                            controls["Hive Slot"].Text="Hive sync: "..(50-#locked).." / "..before
                             return
                         end
-                        if state.slotCount(gameApi:Cache())>before then
-							controls["Hive Slot"].Text="Bought slot "..(before+1)
-                            return
-						end
-					end
-				elseif state.bees >= 25 and controls["Hive Slot"] then
+                        if localPlayer.CoreStats.Honey.Value<amount then return end
+                        local settings=cfg.toys.slotTargets
+                        local hatch=cfg.toys.planHatch
+                        local target=state.beeChoices(state.slotTargets()[tostring(before+1)])
+                        state.slotRetryAt=os.clock()+25
+                        state.slotReason="Checking slot "..(before+1)
+                        controls["Hive Slot"].Text=state.slotReason
+                        local result=gameApi:Event("ItemPackageEvent","Purchase",slotPackage)
+                        for attempt=1,16 do
+                            task.wait(0.5)
+                            if not stillActive() or state.hive~=hive then return end
+                            if attempt%4==0 then gameApi:CacheUpdate() end
+                            local found,multiple=state.unlockedCell(hive,locked)
+                            if multiple then break end
+                            if found and state.slotCount(gameApi:Cache())==before+1 then
+                                state.slotRetryAt=nil
+                                controls["Hive Slot"].Text="Bought slot "..(before+1)
+                                if hatch and cfg.toys.planHatch and settings==cfg.toys.slotTargets then
+                                    state.newSlot={slot=before+1,locked=locked,hive=hive,start=os.clock(),used=0,
+                                        settings=settings,limit=cfg.toys.planLimit,level=state.slotLevels()[tostring(before+1)],
+                                        target=#target>0 and target or nil}
+                                end
+                                return
+                            end
+                        end
+                        state.slotReason=(result==false and "Shop rejected slot " or "No unlock for slot ")..(before+1)
+                        controls["Hive Slot"].Text=state.slotReason
+                        logger.warn("Auto Progression",state.slotReason,"open",50-#state.lockedSlots(),"count",state.slotCount(gameApi:Cache()),"distance",distanceTo(dest))
+                        return
+                    end
+                elseif state.bees >= 25 and controls["Hive Slot"] then
 					controls["Hive Slot"].Text = "Next hive slot: 0?"
 				end
 
