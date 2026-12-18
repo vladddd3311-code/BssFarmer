@@ -62868,6 +62868,7 @@ do
             end
             local shop=state.treatShop()
             if not shop then return finish("Treat shop not found") end
+            state.purchaseBusy=true
             goTo(shop,"Treat Shop")
             task.wait(0.25)
             gameApi:CacheUpdate()
@@ -62930,10 +62931,15 @@ do
         return door and not door.CanCollide
     end
     state.purchaseTick=function()
-        if not (cfg.toys.enabled and cfg.toys.prog and cfg.toys.customPlan) then return end
-        if remoteData.time and os.clock()-remoteData.time<3 then return end
+        if not (cfg.toys.prog and cfg.toys.customPlan) then return end
+        if remoteData.time and os.clock()-remoteData.time<(state.newSlot and 0.8 or 3) then
+            return state.newSlot~=nil and state.purchaseBusy
+        end
+        state.purchaseBusy=false
         state.purchaseStatus=nil
         local ok,err=pcall(remoteData.Handle,remoteData)
+        if ok then return state.purchaseBusy end
+        state.purchaseBusy=false
         if not ok then
             if err=="return" then error(err,0) end
             state.purchaseStatus="Check console: "..tostring(state.purchaseStep or "plan")
@@ -62992,6 +62998,7 @@ do
             label.Text="Waiting for Basic Egg"
             local pack={Category="Eggs",Type="Basic",Amount=1}
             if gameApi:CanBuy(data,nil,pack) then
+                state.purchaseBusy=true
                 goTo(locations.BasicEggShop,"Basic Egg Shop")
                 task.wait(0.25)
                 gameApi:CacheUpdate()
@@ -63029,6 +63036,7 @@ do
             elseif bee or cell:FindFirstChild("Faceplate") then
                 return finish("Slot already occupied")
             end
+            state.purchaseBusy=true
             label.Text="Slot "..job.slot.." • "..(job.target and (#job.target.." targets") or "Hatch").." • "..job.used
             local left,ok,comb,seen,uses=gameApi:Event("ConstructHiveCellFromEgg",found.x,found.y,egg,1,false)
             if not ok or not comb or not beeAt(comb) then return finish("Unconfirmed "..egg) end
@@ -63449,11 +63457,13 @@ do
 						goTo(locations.Mountaintop, "Mountaintop")
 						task.wait(0.25)
 
-						if gameApi:Event("ItemPackageEvent", "Purchase", slotPackage) then
-							progression.time = nil
-							gameApi:CacheUpdate()
-							progression:Handle()
-							return
+						local before=state.slotCount(playerData)
+                        gameApi:Event("ItemPackageEvent", "Purchase", slotPackage)
+                        task.wait(0.5)
+                        gameApi:CacheUpdate()
+                        if state.slotCount(gameApi:Cache())>before then
+							controls["Hive Slot"].Text="Bought slot "..(before+1)
+                            return
 						end
 					end
 				elseif state.bees >= 25 and controls["Hive Slot"] then
@@ -63568,13 +63578,14 @@ do
                 controls["Hive Slot"].Text="Hive slots: "..slots
             end
             local function stillActive()
-                return cfg.toys.prog and cfg.toys.enabled and cfg.toys.customPlan==custom and cfg.toys.purchasePlan==planVersion
+                return cfg.toys.prog and cfg.autofarm.enabled and (custom or cfg.toys.enabled) and cfg.toys.customPlan==custom and cfg.toys.purchasePlan==planVersion
             end
             if state.newSlot then
                 if custom then
                     state.purchaseStep="Hive"
                     controls["Hive Slot"].Text="Filling slot "..state.newSlot.slot
                     state.fillNewSlot(state.newSlot,stillActive)
+                    state.purchaseBusy=state.newSlot~=nil and state.purchaseBusy
                     state.purchaseStatus=controls["Hive Slot"].Text
                     return
                 end
@@ -63625,13 +63636,21 @@ do
                     gameApi:CacheUpdate()
                     local fresh=gameApi:Cache()
                     if state.slotCount(fresh)~=slots or localPlayer.CoreStats.Honey.Value<price then return end
+                    if not stillActive() or state.stop then return end
                     local target=state.beeChoices(state.slotTargets()[tostring(slots+1)])
                     state.purchaseRetry["Hive slot"]=os.clock()+20
                     gameApi:Event("ItemPackageEvent","Purchase",package)
                     task.wait(0.5)
                     gameApi:CacheUpdate()
                     local confirmed=state.slotCount(gameApi:Cache())==slots+1
+                    for attempt=1,4 do
+                        if confirmed or not stillActive() then break end
+                        task.wait(0.5)
+                        gameApi:CacheUpdate()
+                        confirmed=state.slotCount(gameApi:Cache())==slots+1
+                    end
                     if locked and cfg.toys.planHatch and (confirmed or state.slotCount(gameApi:Cache())==slots) then
+                        state.purchaseBusy=true
                         state.newSlot={slot=slots+1,locked=locked,hive=state.hive,start=os.clock(),used=0,
                             settings=cfg.toys.slotTargets,limit=cfg.toys.planLimit,
                             level=state.slotLevels()[tostring(slots+1)],
@@ -64746,7 +64765,7 @@ do
                     end
 
 					closePopups()
-                    state.purchaseTick()
+                    if state.purchaseTick() then task.wait(0.1); return end
 					v127()
 					v134()
 				end)
@@ -67882,7 +67901,7 @@ local combinedIconIds = {}
                     local plan=state.readPlan()
                     local pending,slots=state.pendingPlan(plan,remoteData.items,data,cfg.toys.buyAvailable)
                     local nextGoal=pending[1]
-                    if cfg.toys.customPlan and cfg.toys.buyAvailable and cfg.toys.prog and cfg.toys.enabled
+                    if cfg.toys.customPlan and cfg.toys.buyAvailable and cfg.toys.prog
                         and state.purchaseVersion==cfg.toys.purchasePlan then
                         for _,goal in ipairs(pending) do
                             if goal.Data==state.purchaseChoice then nextGoal=goal;break end
@@ -67893,14 +67912,14 @@ local combinedIconIds = {}
                         text="Next: "..(nextGoal.Type=="Slots" and ("Hive slot "..(slots+1)) or nextGoal.Data)
                     end
                     if nextPurchase.Text~=text then nextPurchase.Text=text end
-                    why.Text=not cfg.toys.customPlan and "Custom plan off" or not cfg.toys.enabled and "Auto Toys off" or
+                    why.Text=not cfg.toys.customPlan and "Custom plan off" or
                         not cfg.toys.prog and "Auto Progression off" or not cfg.autofarm.enabled and "Autofarm off" or
                         state.stop and "Paused" or state.purchaseStatus or (nextGoal and "Checking shops" or "")
                 end
                 threads:Add("CustomPurchasePreview",function()
                     repeat refreshPurchase() until not task.wait(1)
                 end)
-                editor.AddSwitch("Use Custom Plan",nil,"toys","customPlan")
+                editor.AddSwitch("Use Custom Plan",nil,"toys","customPlan",{Tooltip="Runs with Autofarm and Auto Progression, even when Auto Toys is off."})
                 editor.AddSwitch("Buy When Possible",nil,"toys","buyAvailable",{Tooltip="Try an affordable hive slot first, then equipment. Off follows plan order."})
 
                 editor.AddSwitch("Craft Missing Items",nil,"toys","planCraft",{Tooltip="Use Blender for missing ingredients. No ticket speedups."})
