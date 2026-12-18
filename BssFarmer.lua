@@ -63039,6 +63039,25 @@ do
             data=gameApi:Cache()
         end
     end
+    state.progressOwned=function(data)
+        local owned={}
+        for _,key in ipairs({"Accessories","Collectors","Sprinklers","Parachutes"}) do
+            for k,v in pairs(data[key] or {}) do
+                if type(v)=="string" then owned[v]=true
+                elseif type(k)=="string" and (v==true or (tonumber(v) or 0)>0) then owned[k]=true end
+            end
+        end
+        for _,key in ipairs({"EquippedCollector","EquippedSprinkler","EquippedParachute"}) do
+            if type(data[key])=="string" then owned[data[key]]=true end
+        end
+        local totals=data.Totals or {}
+        for _,name in ipairs(remoteData.items.planters) do
+            if ((data.Eggs or {})[name] or 0)>0 or (((totals.Purchases or {}).Eggs or {})[name] or 0)>0
+                or ((totals.EggsReceived or {})[name] or 0)>0 then owned[name]=true end
+        end
+        for slot=26,state.slotCount(data) do owned[slot]=true end
+        return owned
+    end
     state.routePlan=function(route)
         local plan={}
         for _,step in ipairs(route) do
@@ -63437,7 +63456,9 @@ do
                         local target=state.beeChoices(state.slotTargets()[tostring(before+1)])
                         controls["Hive Slot"].Text="Going to shop for slot "..(before+1)
                         goTo(dest,"Mountaintop")
-                        task.wait(0.25)
+                        walkTo(dest,2,2)
+                        waitForLanding()
+                        task.wait(0.4)
                         if not stillActive() or state.hive~=hive then return end
                         if localPlayer.CoreStats.Honey.Value<amount then
                             controls["Hive Slot"].Text="Need more honey for slot "..(before+1)
@@ -63451,7 +63472,13 @@ do
                         state.slotReason="Requesting slot "..(before+1)
                         controls["Hive Slot"].Text=state.slotReason
                         logger.log("Purchasing hive slot",before+1,"distance",distanceTo(dest))
-                        local result=gameApi:Event("ItemPackageEvent","Purchase",slotPackage)
+                        local ok,result,reason=pcall(gameApi.Event,gameApi,"ItemPackageEvent","Purchase",slotPackage)
+                        if not ok then
+                            state.slotReason="Slot request failed"
+                            controls["Hive Slot"].Text=state.slotReason
+                            logger.warn("Slot request failed",result)
+                            return
+                        end
                         if result then gameApi:CacheUpdate() end
                         for attempt=1,16 do
                             task.wait(0.5)
@@ -63471,7 +63498,9 @@ do
                             end
                         end
                         state.slotReason=(result==false and "Shop rejected slot " or "No unlock for slot ")..(before+1)
+                        if type(reason)=="string" then state.slotReason=reason:sub(1,60) end
                         controls["Hive Slot"].Text=state.slotReason
+                        ui.Notify("Slot "..(before+1),state.slotReason.." • distance "..math.floor(distanceTo(dest)))
                         logger.warn("Auto Progression",state.slotReason,"open",50-#state.lockedSlots(),"count",state.slotCount(gameApi:Cache()),"distance",distanceTo(dest))
                         return
                     end
@@ -63720,35 +63749,19 @@ do
 								error("return", 0)
 							end
 
-							local itemIndex = table.find(itemList, nextItem)
-							local ownedIndex = nil
-							local name = nil
-							local hasPetalBelt = nil
-
-							if itemCategory ~= "Eggs" then
-                                local ipairs_3 = ipairs
-								local inventoryKey = itemCategory == "Accessory" and "Accessories" or itemCategory .. "s"
-
-								for _, ownedItem in ipairs_3(playerData[inventoryKey]) do
-									local ownedItemIndex = table.find(itemList, ownedItem)
-
-									if not (not ownedItemIndex or not (not ownedIndex or ownedIndex < ownedItemIndex)) then
-										ownedIndex = ownedItemIndex
-									end
-
-									if ownedItem == "Petal Belt" then
-										hasPetalBelt = true
-									end
-								end
-							else
-								for i2, eggType in ipairs(itemList) do
-									if not (not playerData.Totals.Purchases.Eggs[eggType] and not playerData.Totals.EggsReceived[eggType]) then
-										ownedIndex = i2
-									end
-								end
-							end
-
-							if nextItem ~= "HydroponicPlanter" then
+							local owned=state.progressOwned(playerData)
+                            if owned[nextItem] then continue end
+                            local itemIndex = table.find(itemList, nextItem)
+							if route==progression.default then
+                                local higher=false
+                                for j=itemIndex+1,#itemList do
+                                    if owned[itemList[j]] then higher=true; break end
+                                end
+                                if higher then continue end
+                            end
+                            local name=nil
+                            local hasPetalBelt=owned["Petal Belt"]
+                            if nextItem ~= "HydroponicPlanter" then
 								if nextItem ~= "PetalPlanter" then
 									for _, child in ipairs(workspace.Shops:GetChildren()) do
 										local stock=child:FindFirstChild("Items")
@@ -63767,7 +63780,7 @@ do
 								name = "BlueHQ"
 							end
 
-							if not (not name or not ((not ownedIndex or ownedIndex < itemIndex) and (nextItem ~= "Petal Wand" or hasPetalBelt) and (name == "BasicShop" or not ((name ~= "ProShop" or not (state.bees >= 10)) and (name ~= "DiamondMaskShop" or not (state.bees >= 15)) and (name ~= "Mountaintop" or not (state.bees >= 25)) and (name ~= "Petal Shop" or not (state.bees >= 35)) and (name ~= "BlueHQ" or not state.bluehq) and (name ~= "RedHQ" or not state.redhq) and (name ~= "GummyBearShop" or not gooBadgeUnlocked) and (name ~= "LavaShop" or cfg.vars.movement ~= "Tween") and (name ~= "CoconutShop" or not mobCooldown(monsterSpawners.CoconutCrab)) and (name ~= "DapperPlanterShop" or not dapperShopOpen) and (name ~= "BadgeBearersGuild" or not badgeGateOpen) and (name ~= "MasterRoomShop" or not masterRoomOpen))))) then
+							if not (not name or not ((nextItem ~= "Petal Wand" or hasPetalBelt) and (name == "BasicShop" or not ((name ~= "ProShop" or not (state.bees >= 10)) and (name ~= "DiamondMaskShop" or not (state.bees >= 15)) and (name ~= "Mountaintop" or not (state.bees >= 25)) and (name ~= "Petal Shop" or not (state.bees >= 35)) and (name ~= "BlueHQ" or not state.bluehq) and (name ~= "RedHQ" or not state.redhq) and (name ~= "GummyBearShop" or not gooBadgeUnlocked) and (name ~= "LavaShop" or cfg.vars.movement ~= "Tween") and (name ~= "CoconutShop" or not mobCooldown(monsterSpawners.CoconutCrab)) and (name ~= "DapperPlanterShop" or not dapperShopOpen) and (name ~= "BadgeBearersGuild" or not badgeGateOpen) and (name ~= "MasterRoomShop" or not masterRoomOpen))))) then
 								local itemPackage = { Type = nextItem, Category = itemCategory }
 
 								if itemCategory == "Eggs" then
@@ -67863,15 +67876,19 @@ local combinedIconIds = {}
                         list:ClearAllChildren()
                         local y=0
                         local query=search.Text:lower()
+                        local owned=state.progressOwned(gameApi:Cache())
+                        local visible={}
+                        for _,goal in ipairs(plan) do if not owned[goal] then table.insert(visible,goal) end end
                         local chosen=state.beeChoices(targets[tostring(picking)])
                         slotsButton.Text=picking and "Done" or "Hive slots"
-                        header.Text=picking and ("Slot "..picking.." • Target bees ("..#chosen..")") or ordered and ("My plan • "..#plan) or picking==false and "Hive slots • select total & bee" or "Equipment • select to add"
+                        header.Text=picking and ("Slot "..picking.." • Target bees ("..#chosen..")") or ordered and ("My plan • "..#visible) or picking==false and "Hive slots • select total & bee" or "Equipment • select to add"
                         local function row(name,width,fn)
                             local b=widget("TextButton",list,0,y,width,32,name)
                             b.Activated:Connect(fn)
                             return b
                         end
                         local function goal(v,group)
+                            if owned[v] then return end
                             local slot=type(v)=="number"
                             local title=slot and ("Slot "..v) or v
                             if slot and levels[tostring(v)] then title ..= " • Lv "..levels[tostring(v)] end
@@ -67880,7 +67897,7 @@ local combinedIconIds = {}
                             if #choices>1 then target ..= " +"..(#choices-1) end
                             if not (group.." "..title..(slot and " "..target.." "..table.concat(choices," ") or "")):lower():find(query,1,true) then return end
                             local i=table.find(plan,v)
-                            local b=row((i and "  ["..i.."]  " or "  [  ]  ")..title,ordered and 248 or slot and 162 or 326,function()
+                            local b=row((i and "  ["..table.find(visible,v).."]  " or "  [  ]  ")..title,ordered and 248 or slot and 162 or 326,function()
                                 if i then
                                     table.remove(plan,i)
                                     if slot then targets[tostring(v)]=nil;levels[tostring(v)]=nil end
@@ -67892,7 +67909,12 @@ local combinedIconIds = {}
                             if ordered then
                                 for _,d in ipairs({-1,1}) do
                                     row(d==-1 and "↑" or "↓",35,function()
-                                        if plan[i+d] then plan[i],plan[i+d]=plan[i+d],plan[i];save() end
+                                        local adjacent=visible[table.find(visible,v)+d]
+                                        if adjacent then
+                                            local j=table.find(plan,adjacent)
+                                            plan[i],plan[j]=plan[j],plan[i]
+                                            save()
+                                        end
                                     end).Position=UDim2.fromOffset(d==-1 and 252 or 291,y)
                                 end
                             elseif slot then
