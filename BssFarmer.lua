@@ -182,7 +182,7 @@ local cfg = {
 	},
 	antilag = {
 		resourceSaver = false,
-        lowEffects = false, background3D = false,
+        lowEffects = false, backgroundFPS = false,
 		honeytokens = false,
 		tokens = false,
 		particles = false,
@@ -69160,32 +69160,47 @@ input.Text=""; render()
                         {Tooltip="Disable bloom, sun rays, depth of field and blur. Keeps planter particles visible."})
                 end
                 do
-                    local away,background,manual,wasPaused=false,false,false,false
-                    local function render()
-                        local paused=manual or (background and away)
-                        if paused==wasPaused then return end
-                        RunService:Set3dRenderingEnabled(not paused)
-                        wasPaused=paused
+                    local manual,away,enabled,closed=false,false,false,false
+                    local previous,revision=nil,0
+                    local function restore()
+                        if previous==nil then return end
+                        local ok,current=pcall(getfpscap)
+                        if ok and current~=20 then previous=nil; return end
+                        if pcall(setfpscap,previous) then previous=nil end
+                    end
+                    local function update()
+                        revision+=1
+                        if closed or not enabled or not away or manual then restore(); return end
+                        local ticket=revision
+                        task.delay(2,function()
+                            if ticket~=revision or previous~=nil then return end
+                            local ok,cap=pcall(getfpscap)
+                            if not ok or type(cap)~="number" or cap<=20 or cap>=math.huge then return end
+                            if pcall(setfpscap,20) then previous=cap end
+                        end)
                     end
                     state.setManualRenderingOff=function(on)
+                        if manual==on then return end
+                        RunService:Set3dRenderingEnabled(not on)
                         manual=on
-                        render()
+                        update()
                     end
                     connections:Add("atlasAway",UserInputService.WindowFocusReleased:Connect(function()
-                        away=true
-                        if background then render() end
+                        if not closed then away=true; update() end
                     end))
                     connections:Add("atlasBack",UserInputService.WindowFocused:Connect(function()
-                        away=false
-                        if background then render() end
+                        if not closed then away=false; update() end
                     end))
                     ScreenGui.Destroying:Connect(function()
-                        if manual or (background and away) then RunService:Set3dRenderingEnabled(true) end
+                        closed=true
+                        update()
+                        if manual then RunService:Set3dRenderingEnabled(true) end
                     end)
-                    antiLagFolder.AddSwitch("Pause 3D in Background",function(on)
-                        background=on
-                        render()
-                    end,"antilag","background3D",{Tooltip="Pause 3D when Roblox loses focus. Return to the window to resume."})
+                    antiLagFolder.AddSwitch("Background FPS Limit",function(on)
+                        enabled=on and type(getfpscap)=="function" and type(setfpscap)=="function"
+                        if on and not enabled then ui.Notify("Anti Lag","FPS limit unavailable") end
+                        update()
+                    end,"antilag","backgroundFPS",{Tooltip="Limit to 20 FPS after 2 seconds in background. Requires FPS cap support."})
                 end
                 antiLagFolder.AddSwitch("CPU / RAM Saver", function(enabled)
 					logger.setResourceSaver(enabled)
