@@ -373,6 +373,7 @@ local cfg = {
 		anonymous = false,
 		mobiletoggle = false,
 		drawRoute = false,
+        boostFPS = false,
 		console = false,
 		custompatterns = false,
 		farmmultiplefields = false,
@@ -69107,7 +69108,101 @@ input.Text=""; render()
 			do
 				local debug_ = controls.debug
 				local Debug = debug_.AddFolder("Debug")
-				Debug.AddSwitch("Show Baritone", nil, "misc", "drawRoute", { Tooltip = "Preview up to 12 token pickups or the upcoming movement route." })
+				                do
+                    local bins,hidden,watches={},{},{}
+                    local membership=setmetatable({},{__mode="k"})
+                    local generation,center,extent=0,nil,nil
+                    local function restore(part)
+                        local old=hidden[part]
+                        if old~=nil then
+                            if part.LocalTransparencyModifier==1 then part.LocalTransparencyModifier=old end
+                            hidden[part]=nil
+                        end
+                    end
+                    local function show(part,visible)
+                        if visible then restore(part)
+                        elseif hidden[part]==nil and part.LocalTransparencyModifier<1 then
+                            hidden[part]=part.LocalTransparencyModifier
+                            part.LocalTransparencyModifier=1
+                        end
+                    end
+                    local function inView(bin)
+                        return not center or (math.abs(bin.x-center.X)<=extent.X+bin.pad and math.abs(bin.z-center.Z)<=extent.Z+bin.pad)
+                    end
+                    local function refresh()
+                        local char=localPlayer.Character
+                        local root=char and char:FindFirstChild("HumanoidRootPart")
+                        if not root then return end
+                        local pos=root.Position
+                        local zone=getFieldAt(pos)
+                        local nextCenter=zone and zone.Position or pos
+                        local nextExtent=zone and zone.Size*0.5+Vector3.new(4,0,4) or Vector3.new(48,0,48)
+                        if center and extent==nextExtent and (nextCenter-center).Magnitude<5 then return end
+                        center,extent=nextCenter,nextExtent
+                        for _,bin in pairs(bins) do
+                            local visible=inView(bin)
+                            if bin.visible~=visible then
+                                bin.visible=visible
+                                for part in pairs(bin.parts) do show(part,visible) end
+                            end
+                        end
+                    end
+                    local function add(part)
+                        if not part:IsA("BasePart") or not part.Anchored or part.Transparency>=1 then return end
+                        local pos=part.Position
+                        local x,z=math.floor(pos.X/12),math.floor(pos.Z/12)
+                        local pad=math.ceil(part.Size.Magnitude/8)*4+6
+                        local key=x..":"..z..":"..pad
+                        local bin=bins[key]
+                        if not bin then
+                            bin={x=x*12+6,z=z*12+6,pad=pad,parts=setmetatable({},{__mode="k"})}
+                            bin.visible=inView(bin)
+                            bins[key]=bin
+                        end
+                        membership[part]=bin
+                        bin.parts[part]=true
+                        show(part,bin.visible)
+                    end
+                    local function stop()
+                        generation+=1
+                        for _,watch in ipairs(watches) do watch:Disconnect() end
+                        table.clear(watches)
+                        for part in pairs(hidden) do restore(part) end
+                        table.clear(bins)
+                        table.clear(membership)
+                        center,extent=nil,nil
+                    end
+                    local function toggle(on)
+                        stop()
+                        if not on then return end
+                        local id=generation
+                        refresh()
+                        task.spawn(function()
+                            for _,name in ipairs({"Map","Flowers","Decorations"}) do
+                                local folder=workspace:FindFirstChild(name)
+                                if not folder then continue end
+                                table.insert(watches,folder.DescendantAdded:Connect(add))
+                                table.insert(watches,folder.DescendantRemoving:Connect(function(part)
+                                    local bin=membership[part]
+                                    if bin then bin.parts[part]=nil; membership[part]=nil; restore(part) end
+                                end))
+                                for i,part in ipairs(folder:GetDescendants()) do
+                                    if id~=generation then return end
+                                    if part:IsDescendantOf(folder) then add(part) end
+                                    if i%500==0 then task.wait() end
+                                end
+                                if id~=generation then return end
+                            end
+                            while id==generation do
+                                refresh()
+                                task.wait(0.35)
+                            end
+                        end)
+                    end
+                    ScreenGui.Destroying:Connect(stop)
+                    Debug.AddSwitch("boostFPS",toggle,"misc","boostFPS",{Tooltip="Hide distant map parts and flowers outside the current field. Follows you between fields."})
+                end
+                Debug.AddSwitch("Show Baritone", nil, "misc", "drawRoute", { Tooltip = "Preview up to 12 token pickups or the upcoming movement route." })
 				local antiLagFolder = debug_.AddFolder("Anti Lag", true)
 				local detectedFolder = debug_.AddFolder("Detected Features")
 
