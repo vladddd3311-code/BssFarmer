@@ -70415,9 +70415,10 @@ local function inventorySnapshot(d)
         local bucket=result[group]
         bucket[name]=(bucket[name] or 0)+n
     end
-    for name,n in pairs(d.Eggs or {}) do add("resources",name,n) end
-    for _,key in ipairs({"Accessories","Collectors","Parachutes","Sprinklers"}) do
-        for _,name in ipairs(d[key] or {}) do add("resources",name,1) end
+    for name,n in pairs(d.Eggs or {}) do
+        if type(name)=="string" and name~="SprinklerBuilder" and name~="BeequipCase" and not name:match("Planter$") then
+            add("resources",name,n)
+        end
     end
     for y=1,10 do
         for x=1,5 do
@@ -70453,7 +70454,7 @@ local function inventorySnapshot(d)
             end
             for k,v in pairs(obj) do
                 if type(v)=="table" then visit(v,depth+1)
-                elseif kind=="stickers" and depth==0 and type(k)=="string" and type(v)=="number" and k~="Capacity" and k~="MaxSize" then add(kind,k,v) end
+                elseif kind=="stickers" and depth==0 and type(k)=="string" and type(v)=="number" and k~="Capacity" and k~="MaxSize" and k~="SpreadID" and k~="SpreadEpoch" and k~="BookSize" then add(kind,k,v) end
             end
         end
         visit(root,0)
