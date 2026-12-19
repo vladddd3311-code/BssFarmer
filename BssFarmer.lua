@@ -395,6 +395,11 @@ local cfg = {
         glitterSatisfying=false,
         glitterRefreshing=false,
         glitterInvigorating=false,
+        glitterLimitComforting=24,
+        glitterLimitMotivating=24,
+        glitterLimitSatisfying=24,
+        glitterLimitRefreshing=24,
+        glitterLimitInvigorating=24,
         manual = {
 			farmfield = false,
 			planter1 = {
@@ -1404,6 +1409,11 @@ state.webAllowed={
     ["planters.glitterSatisfying"]=true,
     ["planters.glitterRefreshing"]=true,
     ["planters.glitterInvigorating"]=true,
+    ["planters.glitterLimitComforting"]=true,
+    ["planters.glitterLimitMotivating"]=true,
+    ["planters.glitterLimitSatisfying"]=true,
+    ["planters.glitterLimitRefreshing"]=true,
+    ["planters.glitterLimitInvigorating"]=true,
 }
 state.bindWeb=function(group,key,api,kind,lo,hi)
     local source=type(group)=="string" and cfg[group] or group
@@ -3478,7 +3488,8 @@ do
 
 			folderApi.AddSwitch = function(text, callback, configSource, configKey, options)
 				local switchApi = {}
-                local restricted = tabName ~= "Farming" and tabName ~= "Config" and tabName ~= "Webhook" and tabName ~= "Debug"
+                local restricted = (tabName ~= "Farming" and tabName ~= "Config" and tabName ~= "Webhook" and tabName ~= "Debug" and tabName ~= "Planters")
+                    or ((configSource=="sprouts" or configSource=="puffshrooms") and configKey=="enabled")
 				local clone5 = uiParts.switch:Clone()
 				local switch = clone5.Switch
 				local title2 = switch.Title
@@ -52065,6 +52076,7 @@ end
 			local stepsDone = 0
 
 			while stepsDone <= maxCount do
+                if options.puffLoot and state.onlyFarm then return end
 				if not RunService.Heartbeat:Wait() then
 					break
 				end
@@ -52579,7 +52591,21 @@ end
 			farmFor({ loot = true }, planterData.name == "The Planter Of Plenty" and 50 or 40, 4)
 		end
 
-		local function planterFieldName()
+		        state.onlyFarmHarvest=function()
+            if not state.onlyFarm or cfg.planters.enabled or state.stop then return end
+            if os.clock()<(state.nextOnlyHarvest or 0) then return end
+            state.nextOnlyHarvest=os.clock()+5
+            for _,p in ipairs(tracked.planters) do
+                if p.percent and p.percent.Value>=1 and p.field and availableFields[p.field] and p.position then
+                    local previous=currentFieldName
+                    local ok,err=pcall(harvestPlanter,p)
+                    if previous then setField(previous) end
+                    if not ok then error(err,0) end
+                    return
+                end
+            end
+        end
+        local function planterFieldName()
             local zone=getFieldAt(getRootPart().Position)
             return zone and zone.Name
         end
@@ -52611,20 +52637,25 @@ end
             end
             return detected
         end
+        local function glitterHours(name)
+            local bar=buffs.Nectar[name]
+            local hours=bar and bar.Size.Y.Scale*24 or 0
+            local limit=tonumber(cfg.planters["glitterLimit"..name]) or 24
+            if cfg.planters["glitter"..name] and hours<limit then return hours end
+        end
         state.planterGlitter=function()
             if state.stop or os.clock()<nextGlitterCheck then return end
             nextGlitterCheck=os.clock()+5
             local last=cache.Materials.glitter
             if last and os.time()-(last.time or 0)<905 then return end
             cache.glitterUsed=cache.glitterUsed or {}
-            local best,lowest,nectar=nil,1,nil
+            local best,lowest,nectar=nil,24,nil
             for _,p in ipairs(tracked.planters) do
                 if not p.name or not p.field or not availableFields[p.field] or not p.percent or p.percent.Value>=1 or alreadyGlittered(p) then continue end
                 for _,name in ipairs({"Comforting","Motivating","Satisfying","Refreshing","Invigorating"}) do
                     if cfg.planters["glitter"..name] and table.find(planterInfo[name:lower()],p.field) then
-                        local bar=buffs.Nectar[name]
-                        local level=bar and bar.Size.Y.Scale or 0
-                        if level<lowest then best,lowest,nectar=p,level,name end
+                        local level=glitterHours(name)
+                        if level and level<lowest then best,lowest,nectar=p,level,name end
                         break
                     end
                 end
@@ -52642,7 +52673,7 @@ end
                 local recent=cache.Materials.glitter
                 if recent and os.time()-(recent.time or 0)<905 then return end
                 local before=gameApi:Cache().Eggs.Glitter or 0
-                if before<1 or alreadyGlittered(best) or not inventory:Use("Glitter") then return end
+                if before<1 or alreadyGlittered(best) or not glitterHours(nectar) or not inventory:Use("Glitter") then return end
                 -- A delayed inventory update must not trigger another use on this planting.
                 cache.glitterUsed[best.name]=best.field
                 saveConfig(true)
@@ -56490,6 +56521,7 @@ end
 end
 
 local function findPuffshroom(v118, v119, v120)
+        if state.onlyFarm then return end
     local ranks = {Common=1, Rare=2, Epic=3, Legendary=4, Mythic=5}
     local settings = cfg.puffshrooms
     local threshold = ranks[settings.priorityrarity] or 2
@@ -56617,6 +56649,7 @@ end
 local farmPuffshroom
 
 farmPuffshroom = function(v119)
+        if state.onlyFarm then return end
 	local puffshroom, puffRarity, puffLevel = findPuffshroom(v119)
 	if not puffshroom then
 		return
@@ -56650,7 +56683,8 @@ farmPuffshroom = function(v119)
 
 			walkTo(position2, true, 10)
 
-			if puffshroom.Parent and getFieldAt(getRootPart().Position) == field then
+			if state.onlyFarm then return end
+            if puffshroom.Parent and getFieldAt(getRootPart().Position) == field then
 				local ok,err=pcall(state.feedPuff,puffshroom,puffRarity,puffLevel)
 				if not ok then logger.warn("Puff materials",err) end
 			end
@@ -56664,7 +56698,8 @@ farmPuffshroom = function(v119)
 			local exitTo = nil
 
 			while true do
-				if not puffshroom.Parent or not (os.clock() - now < 300) then
+				if state.onlyFarm then return end
+                if not puffshroom.Parent or not (os.clock() - now < 300) then
 					exitTo = 1
 					break
 				else
@@ -56715,7 +56750,8 @@ farmPuffshroom = function(v119)
 			if os.clock() - now >= 300 then
 				tracked.puffshrooms[puffshroom] = nil
 			else
-				farmFor(farmOptions, puffRarity ~= "Common" and puffRarity ~= "Rare" and 14 or 8, puffRarity ~= "Common" and puffRarity ~= "Rare" and 6 or 2)
+				farmOptions.puffLoot=true
+                farmFor(farmOptions, puffRarity ~= "Common" and puffRarity ~= "Rare" and 14 or 8, puffRarity ~= "Common" and puffRarity ~= "Rare" and 6 or 2)
 			end
 		elseif shouldConvert() then
 			convertHoney()
@@ -57375,6 +57411,7 @@ do
 	end
 
 	local function findSprout()
+        if state.onlyFarm then return end
 		local v123 = {}
 
 		for k in pairs(tracked.sprouts) do
@@ -57408,6 +57445,7 @@ do
 	local farmSprouts
 
 	farmSprouts = function()
+        if state.onlyFarm then return end
 		local sprout, sproutType, sproutField = findSprout()
 
 		if not sprout and not (not cfg.sprouts.plant or not cfg.sprouts.amount or not (not not (cfg.sprouts.left > 0) and (cfg.autofarm.field1 ~= "Mountain Top Field" or not tracked.mondo) and (cfg.autofarm.field1 ~= "Coconut Field" or mobCooldown(monsterSpawners.CoconutCrab)) and (not cfg.sprouts.plantday and not cfg.sprouts.plantnight or not ((not cfg.sprouts.plantnight or not (Lighting.ClockTime >= 19 or Lighting.ClockTime <= 5)) and (not cfg.sprouts.plantday or not (Lighting.ClockTime < 19) or not (Lighting.ClockTime > 5)))))) then
@@ -57462,6 +57500,7 @@ do
 			local now = os.clock()
 
 			while not (not sprout.Parent or not (os.clock() - now < 300)) do
+                if state.onlyFarm then return end
 				if not RunService.Heartbeat:Wait() then
 					break
 				end
@@ -57509,6 +57548,7 @@ do
 				local now2 = os.clock()
 
 				while os.clock() - now2 < 20 do
+                if state.onlyFarm then return end
 					if not RunService.Heartbeat:Wait() then
 						break
 					end
@@ -57519,6 +57559,7 @@ do
 				local now2 = os.clock()
 
 				while os.clock() - now2 < 20 do
+                if state.onlyFarm then return end
 					if not RunService.Heartbeat:Wait() then
 						break
 					end
@@ -64709,6 +64750,7 @@ do
                     end
 
 					closePopups()
+                    state.onlyFarmHarvest()
                     if cfg.toys.enabled and cfg.toys.prog then
                         local ok,err=pcall(remoteData.Handle,remoteData)
                         if not ok then
@@ -67374,6 +67416,7 @@ local combinedIconIds = {}
 					end, nectar, string.lower(nectarName))
 
 					Nectar.AddSwitch("Glitter • "..nectarName,nil,"planters","glitter"..nectarName,{Tooltip="Visit this nectar's field once per planter. Lowest nectar first."})
+                    Nectar.AddSlider("Stop Glitter (hours)",nil,1,24,"planters","glitterLimit"..nectarName,{Left=true})
 
                     nectarControls[nectarName .. "p"] = Nectar.AddSlider("Priority", function()
 						if not (not presetReady or applyingPreset) then
