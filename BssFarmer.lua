@@ -55817,30 +55817,36 @@ end
 			return bagFillPercent
 		end
 
+		local ignoredBalloons = setmetatable({}, {__mode = "k"})
+		local function visibleBalloonText(label, balloon)
+			if not label:IsA("TextLabel") or label.TextTransparency >= 1 or label.TextSize <= 0 then return false end
+			local node = label
+			while node and node ~= balloon do
+				if node:IsA("GuiObject") and not node.Visible then return false end
+				if node:IsA("CanvasGroup") and node.GroupTransparency >= 1 then return false end
+				if node:IsA("LayerCollector") and not node.Enabled then return false end
+				node = node.Parent
+			end
+			return node == balloon
+		end
+
 		local function hasBalloonMultiplier(balloon)
 			for _, label in ipairs(balloon:GetDescendants()) do
-				if not (label:IsA("TextLabel") or label:IsA("TextButton")) or not label.Visible then
-					continue
-				end
+				if not visibleBalloonText(label, balloon) then continue end
 				local text = label.ContentText:lower():gsub("×", "x")
-				if text:match("x%s*%d") or text:match("%d%s*x") or text:match("^%s*x%s*$") then
-					return true
-				end
+				local n = text:match("%f[%a]x%s*(%d+)") or text:match("(%d+)%s*x%f[%A]")
+				if n and tonumber(n) > 0 then return true end
 			end
 			return false
 		end
 
 		local function getHiveBalloon()
 			for _, child in ipairs(workspace.Balloons.HiveBalloons:GetChildren()) do
-				local BalloonRoot = child:FindFirstChild("BalloonRoot")
-				if not BalloonRoot then
-					continue
+				local root = child:FindFirstChild("BalloonRoot")
+				if root and root.Position.X == localPlayer.SpawnPos.Value.Position.X
+					and not ignoredBalloons[child] and hasBalloonMultiplier(child) then
+					return child
 				end
-
-				if BalloonRoot.Position.X ~= localPlayer.SpawnPos.Value.Position.X then
-					continue
-				end
-				if hasBalloonMultiplier(child) then return true end
 			end
 		end
 
@@ -56439,9 +56445,15 @@ end
 							return
 						end
 					end
+					local balloon = cfg.convert.convertHiveBalloon and getHiveBalloon()
+					if bagPercent() <= 0 and not balloon then
+						v124 = true
+						return
+					end
 					local activateResult = input:pressActivateButton()
 
 					if activateResult == "To Make Honey, Collect Pollen From Flower Fields" then
+						if balloon and bagPercent() <= 0 then ignoredBalloons[balloon] = true end
 						v124 = true
 					elseif activateResult ~= "Stop Making Honey" then
                         secureCall(gameApi.Hives, localPlayer, state.hive.Platform.Value)
@@ -56452,6 +56464,11 @@ end
 						end
 
 						if input:pressActivateButton() ~= "Stop Making Honey" then
+							if balloon and bagPercent() <= 0 then
+								ignoredBalloons[balloon] = true
+								v124 = true
+								return
+							end
 							logger.warn("Failed to press convert button")
 							logger.warn("Debug:", input:pressActivateButton())
 						end
