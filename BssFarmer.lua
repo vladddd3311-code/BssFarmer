@@ -69112,22 +69112,37 @@ input.Text=""; render()
                     local bins,hidden,watches={},{},{}
                     local membership=setmetatable({},{__mode="k"})
                     local generation,center,extent=0,nil,nil
-                    local function restore(part)
-                        local old=hidden[part]
-                        if old~=nil then
-                            if part.LocalTransparencyModifier==1 then part.LocalTransparencyModifier=old end
-                            hidden[part]=nil
-                        end
+                    local oldFog
+                    local function restore(obj)
+                        local old=hidden[obj]
+                        if old==nil then return end
+                        if obj:IsA("BasePart") then
+                            if obj.LocalTransparencyModifier==1 then obj.LocalTransparencyModifier=old end
+                        elseif not obj.Enabled then obj.Enabled=old end
+                        hidden[obj]=nil
                     end
-                    local function show(part,visible)
-                        if visible then restore(part)
-                        elseif hidden[part]==nil and part.LocalTransparencyModifier<1 then
-                            hidden[part]=part.LocalTransparencyModifier
-                            part.LocalTransparencyModifier=1
+                    local function show(obj,visible)
+                        if visible then restore(obj); return end
+                        if hidden[obj]~=nil then return end
+                        if obj:IsA("BasePart") then
+                            if obj.LocalTransparencyModifier>=1 then return end
+                            hidden[obj]=obj.LocalTransparencyModifier
+                            obj.LocalTransparencyModifier=1
+                        elseif obj.Enabled then
+                            hidden[obj]=true
+                            obj.Enabled=false
                         end
                     end
                     local function inView(bin)
-                        return not center or (math.abs(bin.x-center.X)<=extent.X+bin.pad and math.abs(bin.z-center.Z)<=extent.Z+bin.pad)
+                        return not center or (math.abs(bin.x-center.X)<=extent.X+bin.px and math.abs(bin.z-center.Z)<=extent.Z+bin.pz)
+                    end
+                    local function fog(pos,size)
+                        local camera=workspace.CurrentCamera
+                        if not camera then return end
+                        local zoom=math.ceil((camera.CFrame.Position-pos).Magnitude/4)*4
+                        local limit=zoom+math.clamp(math.max(size.X,size.Z),36,74)
+                        if Lighting.FogEnd~=limit+15 then Lighting.FogEnd=limit+15 end
+                        if Lighting.FogStart~=limit-14 then Lighting.FogStart=limit-14 end
                     end
                     local function refresh()
                         local char=localPlayer.Character
@@ -69137,6 +69152,7 @@ input.Text=""; render()
                         local zone=getFieldAt(pos)
                         local nextCenter=zone and zone.Position or pos
                         local nextExtent=zone and zone.Size*0.5+Vector3.new(4,0,4) or Vector3.new(48,0,48)
+                        fog(pos,nextExtent)
                         if center and extent==nextExtent and (nextCenter-center).Magnitude<5 then return end
                         center,extent=nextCenter,nextExtent
                         for _,bin in pairs(bins) do
@@ -69148,14 +69164,25 @@ input.Text=""; render()
                         end
                     end
                     local function add(part)
-                        if not part:IsA("BasePart") or not part.Anchored or part.Transparency>=1 then return end
-                        local pos=part.Position
-                        local x,z=math.floor(pos.X/12),math.floor(pos.Z/12)
-                        local pad=math.ceil(part.Size.Magnitude/8)*4+6
-                        local key=x..":"..z..":"..pad
+                        if membership[part] then return end
+                        local base=part
+                        if part:IsA("BillboardGui") or part:IsA("SurfaceGui") then
+                            base=part.Adornee or part:FindFirstAncestorWhichIsA("BasePart")
+                            if base and base:IsA("Attachment") then base=base.Parent end
+                        elseif not part:IsA("BasePart") or part.Transparency>=1 then return end
+                        if not base or not base:IsA("BasePart") or not base.Anchored then return end
+                        local pos=base.Position
+                        local x,z=math.floor(pos.X/8),math.floor(pos.Z/8)
+                        local cf,size=base.CFrame,base.Size
+                        local function padding(a,b,c)
+                            return 4+math.ceil((math.abs(a)*size.X+math.abs(b)*size.Y+math.abs(c)*size.Z)/8)*4
+                        end
+                        local px=padding(cf.RightVector.X,cf.UpVector.X,cf.LookVector.X)
+                        local pz=padding(cf.RightVector.Z,cf.UpVector.Z,cf.LookVector.Z)
+                        local key=x..":"..z..":"..px..":"..pz
                         local bin=bins[key]
                         if not bin then
-                            bin={x=x*12+6,z=z*12+6,pad=pad,parts=setmetatable({},{__mode="k"})}
+                            bin={x=x*8+4,z=z*8+4,px=px,pz=pz,parts=setmetatable({},{__mode="k"})}
                             bin.visible=inView(bin)
                             bins[key]=bin
                         end
@@ -69170,15 +69197,23 @@ input.Text=""; render()
                         for part in pairs(hidden) do restore(part) end
                         table.clear(bins)
                         table.clear(membership)
+                        if oldFog then
+                            state.boostFog=nil
+                            Lighting.FogStart=oldFog.start
+                            Lighting.FogEnd=oldFog.finish
+                            oldFog=nil
+                        end
                         center,extent=nil,nil
                     end
                     local function toggle(on)
                         stop()
                         if not on then return end
                         local id=generation
+                        oldFog={start=Lighting.FogStart,finish=Lighting.FogEnd}
+                        state.boostFog=true
                         refresh()
                         task.spawn(function()
-                            for _,name in ipairs({"Map","Flowers","Decorations"}) do
+                            for _,name in ipairs({"Map","Flowers","Decorations","Gates","Shops","Toys","HivePlatforms","Honeycombs","MonsterSpawners","NPCs","Cave"}) do
                                 local folder=workspace:FindFirstChild(name)
                                 if not folder then continue end
                                 table.insert(watches,folder.DescendantAdded:Connect(add))
@@ -70066,14 +70101,12 @@ Are you sure you want to enable it?]])
 						workspace.Terrain.WaterReflectance = 0
 						workspace.Terrain.WaterTransparency = 0
 						Lighting.GlobalShadows = false
-						Lighting.FogEnd = math.huge
-						Lighting.FogStart = math.huge
+						if not state.boostFog then Lighting.FogEnd=math.huge; Lighting.FogStart=math.huge end
 						Lighting.Brightness = 0
 
 						connections:Add("antilag", Lighting.Changed:Connect(function()
 							Lighting.GlobalShadows = false
-							Lighting.FogEnd = math.huge
-							Lighting.FogStart = math.huge
+							if not state.boostFog then Lighting.FogEnd=math.huge; Lighting.FogStart=math.huge end
 							Lighting.Brightness = 0
 						end))
 
