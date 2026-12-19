@@ -69134,7 +69134,7 @@ input.Text=""; render()
                         end
                     end
                     local function inView(bin)
-                        return not center or (math.abs(bin.x-center.X)<=extent.X+bin.px and math.abs(bin.z-center.Z)<=extent.Z+bin.pz)
+                        return not center or (math.abs(bin.x-center.X)<=extent.X+bin.px and math.abs(bin.z-center.Z)<=extent.Z+bin.pz and math.abs(bin.y-center.Y)<=55+bin.py)
                     end
                     local function fog(pos,size)
                         local camera=workspace.CurrentCamera
@@ -69170,7 +69170,8 @@ input.Text=""; render()
                             base=part.Adornee or part:FindFirstAncestorWhichIsA("BasePart")
                             if base and base:IsA("Attachment") then base=base.Parent end
                         elseif not part:IsA("BasePart") or part.Transparency>=1 then return end
-                        if not base or not base:IsA("BasePart") or not base.Anchored then return end
+                        if not base or not base:IsA("BasePart") or base:IsA("Terrain") then return end
+                        if not base.Anchored and not (base.AssemblyRootPart and base.AssemblyRootPart.Anchored) then return end
                         local pos=base.Position
                         local x,z=math.floor(pos.X/8),math.floor(pos.Z/8)
                         local cf,size=base.CFrame,base.Size
@@ -69179,10 +69180,12 @@ input.Text=""; render()
                         end
                         local px=padding(cf.RightVector.X,cf.UpVector.X,cf.LookVector.X)
                         local pz=padding(cf.RightVector.Z,cf.UpVector.Z,cf.LookVector.Z)
-                        local key=x..":"..z..":"..px..":"..pz
+                        local y=math.floor(pos.Y/8)
+                        local py=padding(cf.RightVector.Y,cf.UpVector.Y,cf.LookVector.Y)
+                        local key=x..":"..y..":"..z..":"..px..":"..py..":"..pz
                         local bin=bins[key]
                         if not bin then
-                            bin={x=x*8+4,z=z*8+4,px=px,pz=pz,parts=setmetatable({},{__mode="k"})}
+                            bin={x=x*8+4,y=y*8+4,z=z*8+4,px=px,py=py,pz=pz,parts=setmetatable({},{__mode="k"})}
                             bin.visible=inView(bin)
                             bins[key]=bin
                         end
@@ -69201,6 +69204,7 @@ input.Text=""; render()
                             state.boostFog=nil
                             Lighting.FogStart=oldFog.start
                             Lighting.FogEnd=oldFog.finish
+                            Lighting.FogColor=oldFog.color
                             oldFog=nil
                         end
                         center,extent=nil,nil
@@ -69209,25 +69213,34 @@ input.Text=""; render()
                         stop()
                         if not on then return end
                         local id=generation
-                        oldFog={start=Lighting.FogStart,finish=Lighting.FogEnd}
+                        oldFog={start=Lighting.FogStart,finish=Lighting.FogEnd,color=Lighting.FogColor}
+                        Lighting.FogColor=Color3.fromRGB(142,216,240)
                         state.boostFog=true
                         refresh()
+                        local skip={Particles=true,Collectibles=true,FlowerZones=true,Bees=true,Monsters=true,
+                            PlayerFlames=true,Balloons=true,Planters=true,Sprouts=true,Happenings=true}
+                        local function inspect(obj)
+                            if id~=generation or not (obj:IsA("BasePart") or obj:IsA("BillboardGui") or obj:IsA("SurfaceGui")) then return end
+                            local top=obj
+                            while top and top.Parent~=workspace do top=top.Parent end
+                            if not top or skip[top.Name] or top==workspace.CurrentCamera or top==localPlayer.Character then return end
+                            if top:IsA("Model") and top:FindFirstChildOfClass("Humanoid") then return end
+                            add(obj)
+                        end
+                        table.insert(watches,workspace.DescendantAdded:Connect(inspect))
+                        table.insert(watches,workspace.DescendantRemoving:Connect(function(obj)
+                            local bin=membership[obj]
+                            if bin then bin.parts[obj]=nil; membership[obj]=nil; restore(obj) end
+                        end))
                         task.spawn(function()
-                            for _,name in ipairs({"Map","Flowers","Decorations","Gates","Shops","Toys","HivePlatforms","Honeycombs","MonsterSpawners","NPCs","Cave"}) do
-                                local folder=workspace:FindFirstChild(name)
-                                if not folder then continue end
-                                table.insert(watches,folder.DescendantAdded:Connect(add))
-                                table.insert(watches,folder.DescendantRemoving:Connect(function(part)
-                                    local bin=membership[part]
-                                    if bin then bin.parts[part]=nil; membership[part]=nil; restore(part) end
-                                end))
-                                for i,part in ipairs(folder:GetDescendants()) do
+                            local function scan()
+                                for i,obj in ipairs(workspace:GetDescendants()) do
                                     if id~=generation then return end
-                                    if part:IsDescendantOf(folder) then add(part) end
+                                    inspect(obj)
                                     if i%500==0 then task.wait() end
                                 end
-                                if id~=generation then return end
                             end
+                            scan()
                             while id==generation do
                                 refresh()
                                 task.wait(0.35)
