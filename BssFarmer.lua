@@ -122,6 +122,7 @@ local cfg = {
 		farmposenabled = false,
 		farmposition = false,
 		prioritytokens = false,
+		expiringTokens = false,
         ultraFeeds = false,
 		dupedtokens = false,
 		farmbadges = false,
@@ -6908,7 +6909,7 @@ do
 
 	watchDupedTokens = function(enable)
 		if not enable or connections:Get("dupedtokens") then
-			if not enable and not cfg.autoquest.dupedtokens and not cfg.autofarm.farmdupedtokens and not cfg.autofarm.prioritysmiley and not cfg.autofarm.prioritydupes and not next(tokenPriority.priorityDuped or {}) then
+			if not enable and not cfg.autoquest.dupedtokens and not cfg.autofarm.farmdupedtokens and not cfg.autofarm.prioritysmiley and not cfg.autofarm.prioritydupes and not cfg.autofarm.expiringTokens and not next(tokenPriority.priorityDuped or {}) then
 				connections:Cancel("dupedtokens")
 				connections:Cancel("dupedtokens2")
 			end
@@ -8367,7 +8368,7 @@ do
         end
         return best
     end
-    function tokenSys.pick(opts, xflame, linksOnly, preview, feedsOnly)
+    function tokenSys.pick(opts, xflame, linksOnly, preview, feedsOnly, urgentOnly)
 		if not preview then tokenSys.sweep() end
 
 		local autofarm = cfg.autofarm
@@ -8418,7 +8419,8 @@ do
 			return avoid or loot or opts.skipoverlap or not (autofarm.farmballoons2 or autofarm.farmmarks) or questTasks:check(entry.Position)
 		end
 
-		if not linksOnly and not opts.rbc and not ignorePrio and next(tokenSys.feedIds) then
+		if urgentOnly then return tokenSys.pickExpiring(fields, root, usable, noOverlap, opts) end
+        if not linksOnly and not opts.rbc and not ignorePrio and next(tokenSys.feedIds) then
             local feed=tokenSys.pickFeed(fields,root,usable)
             if feed then return feed end
         end
@@ -8829,7 +8831,7 @@ do
 				return
 			end
 
-			if not festive and not (opts and not opts.rbc and not opts.ignoreprio and tokenSys.isUltraFeed(entry)) then
+			if not festive and not (opts and opts.expiringUntil) and not (opts and not opts.rbc and not opts.ignoreprio and tokenSys.isUltraFeed(entry)) then
 				if tokenSys.helperBomb(opts) then finishRun(); return true end
 	            if entry.Icon ~= LINK_ICON then
 	                local link = tokenSys.urgentLink(opts)
@@ -46081,14 +46083,14 @@ do
 			["rbxassetid://1442863423"] = "Blue Boost",
 		}
 
-		local smileyTimes = {}
-        local function rememberSmiley(data)
-            if type(data) ~= "table" or not data.EndTime or not data.Pos or not tostring(data.Icon):find("5877939956", 1, true) then return end
+		local dupeTimes = {}
+        local function rememberDupe(data)
+            if type(data) ~= "table" or not data.EndTime or not data.Pos or (not cfg.autofarm.expiringTokens and not tostring(data.Icon):find("5877939956", 1, true)) then return end
             local now = workspace.ServerTime.Value
-            for id, old in pairs(smileyTimes) do
-                if old.EndTime <= now then smileyTimes[id] = nil end
+            for id, old in pairs(dupeTimes) do
+                if old.EndTime <= now then dupeTimes[id] = nil end
             end
-            smileyTimes[data.ID or data] = data
+            dupeTimes[data.ID or data] = data
         end
         tokenSys.observeSmileys = function()
             if tokenSys.smileyObserver or cfg.antilag.dupedtokens then return end
@@ -46097,21 +46099,23 @@ do
             if type(original) ~= "function" or isfunctionhooked(original) then return end
             local previous
             previous = hookfunction(original, function(data, ...)
-                if tracked then pcall(rememberSmiley, data) end
+                if tracked then pcall(rememberDupe, data) end
                 return previous(data, ...)
             end)
             tokenFilter.list[original] = true
             tokenSys.smileyObserver = original
         end
-        local function remainingSmiley(object)
+        local function remainingDupe(object)
             local now = workspace.ServerTime.Value
             if typeof(object) ~= "Instance" then return object.EndTime and object.EndTime - now end
             local expires = tonumber(object:GetAttribute("EndTime"))
             if expires then return expires - now end
+            local decal = object:FindFirstChild("FrontDecal")
+            local icon = decal and decal.Texture:match("%d+")
             local nearest, remaining = 3, nil
-            for id, data in pairs(smileyTimes) do
-                if data.EndTime <= now then smileyTimes[id] = nil
-                else
+            for id, data in pairs(dupeTimes) do
+                if data.EndTime <= now then dupeTimes[id] = nil
+                elseif icon and icon == tostring(data.Icon):match("%d+") then
                     local delta = data.Pos - object.Position
                     local d = delta.X * delta.X + delta.Z * delta.Z
                     if d < nearest then nearest, remaining = d, data.EndTime - now end
@@ -46120,6 +46124,49 @@ do
             if remaining then return remaining end
             local timer = object:FindFirstChild("Timer", true) or object:FindFirstChild("TimeLeft", true)
             if timer and timer:IsA("TextLabel") then return tonumber(timer.Text:match("^%s*([%d%.]+)%s*s?%s*$")) end
+        end
+        function tokenSys.pickExpiring(fields, root, usable, noOverlap, opts)
+            local now, speed = os.clock(), getHumanoid().WalkSpeed
+            local best, bucket, soonest, nearest
+            local function consider(obj, kind, pos, left)
+                if not left or left <= 0 or left > 3 then return end
+                local delta = pos - root
+                local d = math.sqrt(delta.X^2 + delta.Z^2)
+                if d > speed * left or (opts.range and not opts.origin and d > opts.range) then return end
+                if not soonest or left < soonest or (left == soonest and d < nearest) then
+                    best, bucket, soonest, nearest = obj, kind, left, d
+                end
+            end
+            for _, field in ipairs(fields) do
+                for _, kind in ipairs({"token","tokenlink","treattoken","bufftoken","priotoken","priotokenloot"}) do
+                    for _, entry in pairs(field[kind]) do
+                        if entry.End <= now + 3 and usable(entry,true) and noOverlap(entry) then
+                            consider(entry,nil,entry.Position,entry.End-now)
+                        end
+                    end
+                end
+            end
+            if not cfg.antilag.dupedtokens then
+                if not connections:Get("dupedtokens") then watchDupedTokens(true) end
+                if not tokenSys.smileyObserver and now >= (tokenSys.retryObserver or 0) then
+                    tokenSys.retryObserver = now + 10
+                    pcall(tokenSys.observeSmileys)
+                end
+            end
+            for _, kind in ipairs({"dupedtokens","dupedsmiley","dupedbear"}) do
+                for key, entry in pairs(tracked[kind]) do
+                    local obj = type(key) == "number" and entry or key
+                    if typeof(obj) == "Instance" and not obj.Parent then continue end
+                    local pos = obj.Position - Vector3.new(0,10,0)
+                    local candidate = {Position = pos}
+                    if not usable(candidate,true) or not noOverlap(candidate) then continue end
+                    local field = getFieldAt(pos)
+                    if field and (opts.ignorefield or field == currentField) then
+                        consider(obj,kind,pos,remainingDupe(obj))
+                    end
+                end
+            end
+            return best, bucket, soonest
         end
         local function prioritySmiley(opts, urgentOnly)
 			if not cfg.autofarm.prioritysmiley or opts.loot or opts.rbc then return nil end
@@ -46147,7 +46194,7 @@ do
 			for key, entry in pairs(tracked.dupedsmiley) do
 				local object = type(key) == "number" and entry or key
 				local valid, field = eligible(object)
-				local left = valid and remainingSmiley(object)
+				local left = valid and remainingDupe(object)
                 local urgent = left and left > 0 and left <= 4
                 if valid and (not left or left > 0) and (urgent or (not urgentOnly and (counts[field] or 0) >= minimum)) then
                     local distance = distanceTo(object.Position, true)
@@ -51703,16 +51750,16 @@ end
 		end
 
 		local function walkOnto(targetObject, trackedKey, opts)
-            if trackedKey == "dupedsmiley" or (trackedKey == "dupedtokens" and (cfg.autofarm.prioritydupes or next(tokenPriority.priorityDuped or {}))) then
+            if opts.expiringUntil or trackedKey == "dupedsmiley" or (trackedKey == "dupedtokens" and (cfg.autofarm.prioritydupes or next(tokenPriority.priorityDuped or {}))) then
                 local key = targetObject.Name == true and targetObject.ID or targetObject
-                local deadline = os.clock() + 6
+                local deadline = opts.expiringUntil or os.clock() + 6
                 local nextMove = 0
                 while tracked and tracked[trackedKey][key] and os.clock() < deadline do
                     if state.stop or state.fasttween or getHumanoid().Health <= 0 then return end
-                    if tokenSys.helperBomb(opts) then return true end
-                    local link = tokenSys.urgentLink(opts)
+                    if not opts.expiringUntil and tokenSys.helperBomb(opts) then return true end
+                    local link = not opts.expiringUntil and tokenSys.urgentLink(opts)
                     if link then return tokenSys.collect(link, opts) end
-                    if trackedKey ~= "dupedsmiley" and tokenSys.expiringSmiley(opts) then return true end
+                    if not opts.expiringUntil and trackedKey ~= "dupedsmiley" and tokenSys.expiringSmiley(opts) then return true end
                     if typeof(key) == "Instance" and not key.Parent then break end
                     if targetObject.Name == true and targetObject.ChargeStart and os.clock() - targetObject.ChargeStart >= 1 then
                         tracked[trackedKey][key] = nil
@@ -51763,6 +51810,15 @@ end
 		end
 
 	collectTarget = function(options)
+        if cfg.autofarm.expiringTokens and not options.rbc and not options.loot and not options.ignoreprio and not state.fasttween then
+            local obj, kind, left = tokenSys.pick(options,true,false,nil,false,true)
+            if obj then
+                local urgent = table.clone(options)
+                urgent.expiringUntil = os.clock() + left
+                if kind then return walkOnto(obj,kind,urgent) end
+                return tokenSys.collect(obj,urgent)
+            end
+        end
         if next(tokenSys.feedIds) and not options.rbc and not options.ignoreprio and not state.fasttween then
             local feed=tokenSys.pick(options,true,false,nil,true)
             if feed then return tokenSys.collect(feed,options) end
@@ -66623,6 +66679,10 @@ local combinedIconIds = {}
                         selectFeeds(cfg.autofarm.ultraFeeds)
                     end)
                 end
+                farmFolder.AddSwitch("Expiring Token Priority", function(n)
+                    watchDupedTokens(n)
+                    if n then pcall(tokenSys.observeSmileys) end
+                end, "autofarm", "expiringTokens", { Tooltip = "Prioritize reachable regular and Duped tokens with 3 seconds or less left." })
                 farmFolder.AddDropdown("Priority Tokens", combinedIconIds, true, function(n)
 					for name,id in pairs(combinedIconIds) do tokenPriority.autofarm[id]=n[name] and true or nil end
 					for G, u in pairs(buffIconIds) do
