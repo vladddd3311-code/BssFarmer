@@ -66218,6 +66218,10 @@ do
                 end)
                 mods.Toggle(true, true)
                 local farmFolder = farming.AddFolder("Farm Settings")
+                farmFolder.AddSwitch("Expiring Token Priority", function(n)
+                    watchDupedTokens(n)
+                    if n then pcall(tokenSys.observeSmileys) end
+                end, "autofarm", "expiringTokens", { Tooltip = "Prioritize reachable regular and Duped tokens with 3 seconds or less left." })
 				local convertFolder = farming.AddFolder("Convert Settings")
 				local guidingStarFolder = farming.AddFolder("Guiding Star Settings")
 				local sproutFolder = farming.AddFolder("Sprout Settings", true)
@@ -66679,10 +66683,6 @@ local combinedIconIds = {}
                         selectFeeds(cfg.autofarm.ultraFeeds)
                     end)
                 end
-                farmFolder.AddSwitch("Expiring Token Priority", function(n)
-                    watchDupedTokens(n)
-                    if n then pcall(tokenSys.observeSmileys) end
-                end, "autofarm", "expiringTokens", { Tooltip = "Prioritize reachable regular and Duped tokens with 3 seconds or less left." })
                 farmFolder.AddDropdown("Priority Tokens", combinedIconIds, true, function(n)
 					for name,id in pairs(combinedIconIds) do tokenPriority.autofarm[id]=n[name] and true or nil end
 					for G, u in pairs(buffIconIds) do
