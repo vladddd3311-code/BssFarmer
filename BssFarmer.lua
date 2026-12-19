@@ -55817,6 +55817,19 @@ end
 			return bagFillPercent
 		end
 
+		local function hasBalloonMultiplier(balloon)
+			for _, label in ipairs(balloon:GetDescendants()) do
+				if not (label:IsA("TextLabel") or label:IsA("TextButton")) or not label.Visible then
+					continue
+				end
+				local text = label.ContentText:lower():gsub("×", "x")
+				if text:match("x%s*%d") or text:match("%d%s*x") or text:match("^%s*x%s*$") then
+					return true
+				end
+			end
+			return false
+		end
+
 		local function getHiveBalloon()
 			for _, child in ipairs(workspace.Balloons.HiveBalloons:GetChildren()) do
 				local BalloonRoot = child:FindFirstChild("BalloonRoot")
@@ -55827,7 +55840,7 @@ end
 				if BalloonRoot.Position.X ~= localPlayer.SpawnPos.Value.Position.X then
 					continue
 				end
-				return true
+				if hasBalloonMultiplier(child) then return true end
 			end
 		end
 
