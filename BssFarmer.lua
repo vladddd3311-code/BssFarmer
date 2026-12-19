@@ -662,7 +662,7 @@ local cfg = {
 		nectars = false,
 	},
 	webhook = {
-		useDiscord = false, useTelegram = false, periodic = false,
+		useDiscord = false, useTelegram = false, periodic = false, newItems=true,
         countPlayer=false,
 		enabled = false,
 		url = "",
@@ -70408,9 +70408,83 @@ Are you sure you want to enable it?]])
 do
     local site = controls.webhook.AddFolder("Atlas v1.3.2 Webhook")
     local code, nextPush, pushing = "", 0, false
+local function inventorySnapshot(d)
+    local result={resources={},stickers={},beequips={},hive={}}
+    local function add(group,name,n)
+        if type(name)~="string" or name=="" or #name>130 or type(n)~="number" or n<=0 or n>1e30 then return end
+        local bucket=result[group]
+        bucket[name]=(bucket[name] or 0)+n
+    end
+    for name,n in pairs(d.Eggs or {}) do add("resources",name,n) end
+    for _,key in ipairs({"Accessories","Collectors","Parachutes","Sprinklers"}) do
+        for _,name in ipairs(d[key] or {}) do add("resources",name,1) end
+    end
+    for y=1,10 do
+        for x=1,5 do
+            local bee=((d.Honeycomb or {})["x"..x] or {})["y"..y]
+            if bee and bee.Type then
+                local gifted=bee.Gifted or bee.IsGifted or (type(bee.Traits)=="table" and table.find(bee.Traits,"Gifted"))
+                add("hive",string.format("%02d • %s%s",(y-1)*5+x,gifted and "★ " or "",bee.Type),bee.Lvl or 1)
+            end
+        end
+    end
+    local function read(root,kind)
+        local seen,ids={},{}
+        local function visit(obj,depth)
+            if type(obj)~="table" or seen[obj] or depth>6 then return end
+            seen[obj]=true
+            local name
+            if type(obj.GetTypeName)=="function" then
+                local ok,v=pcall(secureCall,obj.GetTypeName,obj)
+                if ok then name=v end
+            end
+            if type(obj.GetTypeDef)=="function" then
+                local ok,v=pcall(secureCall,obj.GetTypeDef,obj)
+                if ok and type(v)=="table" then name=v.DisplayName or v.Name or name end
+            end
+            name=name or obj.TypeName or obj.StickerType or obj.BeequipType or obj.Type
+            if type(name)=="string" then
+                local id=obj.ID or obj.Id or obj.UID
+                if id and ids[id] then return end
+                if id then ids[id]=true end
+                if kind=="beequips" and type(obj.Q)=="number" then name=name.." ("..math.floor(obj.Q*5).."/5)" end
+                add(kind,name,tonumber(obj.Count or obj.Amount) or 1)
+                return
+            end
+            for k,v in pairs(obj) do
+                if type(v)=="table" then visit(v,depth+1)
+                elseif kind=="stickers" and depth==0 and type(k)=="string" and type(v)=="number" and k~="Capacity" and k~="MaxSize" then add(kind,k,v) end
+            end
+        end
+        visit(root,0)
+    end
+    read(d.Beequips,"beequips")
+    for _,key in ipairs({"Stickers","StickerBook","StickerAlbum","StickerFiles","StickerInventory"}) do
+        if type(d[key])=="table" then read(d[key],"stickers") end
+        if next(result.stickers) then break end
+    end
+    if not next(result.stickers) and gameApi.StickerStack then
+        local ok,files=pcall(secureCall,gameApi.StickerStack.GetDonatableStickerFiles,d)
+        if ok then read(files,"stickers") end
+    end
+    return result
+end
+local function newItems(old,now)
+    local rows={}
+    if old then
+        for _,kind in ipairs({"stickers","beequips"}) do
+            for name,count in pairs(now[kind]) do
+                local gain=count-(old[kind][name] or 0)
+                if gain>0 then table.insert(rows,(kind=="stickers" and "Sticker: " or "Beequip: ")..name.." +"..gain) end
+            end
+        end
+    end
+    return rows
+end
+
     local siteURL = "https://atlas1-3.duckdns.org"
     site.AddLabel("Roblox: " .. localPlayer.Name)
-    site.AddLabel("Looted and stats every 10s")
+    site.AddLabel("Inventory and stats every 10s")
     local linkStatus = site.AddLabel("Not linked")
     local client,remote,counted,closed="",false,false,false
     local liveStatus=site.AddLabel("Remote CFG off")
@@ -70449,6 +70523,8 @@ do
                 report.honey = formatNumber(localPlayer.CoreStats.Honey.Value)
                 report.planters = state.reportPlanters or ""
                 report.looted = looted
+                local success,snapshot=pcall(inventorySnapshot,gameApi:Cache())
+                if success then report.inventory=snapshot else logger.warn("Inventory",snapshot) end
                 if code ~= token then return end
                 local res = post({Url=siteURL.."/api/push",Method="POST",
                     Headers={["Content-Type"]="application/json"},Body=HttpService:JSONEncode(report)})
@@ -70558,6 +70634,7 @@ do
         table.clear(secrets)
         ui.Notify("Atlas","Notification keys cleared")
     end)
+    panel.AddSwitch("New Stickers & Beequips",nil,"webhook","newItems",{Tooltip="Send new finds to configured Discord and Telegram destinations."})
     panel.AddSwitch("Periodic Reports",nil,"webhook","periodic")
     panel.AddSlider("Interval (min)",nil,1,120,"webhook","interval")
     panel.AddSwitch("Disconnect Alerts",nil,"webhook","disconnect")
@@ -70622,6 +70699,55 @@ do
             if event=="test" then ui.Notify("Atlas",status.Text) end
         end)
     end
+    local function exchangeDrops(payload)
+        local post=request or http_request or (syn and syn.request)
+        if not post then return end
+        local res=post({Url=siteURL.."/atlas/v1/report",Method="POST",
+            Headers={["Content-Type"]="application/json"},Body=HttpService:JSONEncode(payload)})
+        if tonumber(res.StatusCode)==200 then return HttpService:JSONDecode(res.Body) end
+    end
+    task.spawn(function()
+        local queues={Discord={},Telegram={}}
+        local previous,lastDiscord,lastTelegram,lastChat
+        local function check()
+            local discordOn=cfg.webhook.useDiscord and secrets.discord
+            local telegramOn=cfg.webhook.useTelegram and secrets.telegram and secrets.chat
+            if lastDiscord~=secrets.discord then table.clear(queues.Discord) end
+            if lastTelegram~=secrets.telegram or lastChat~=secrets.chat then table.clear(queues.Telegram) end
+            lastDiscord,lastTelegram,lastChat=secrets.discord,secrets.telegram,secrets.chat
+            if not cfg.webhook.newItems or not (discordOn or telegramOn) then
+                previous=nil
+                table.clear(queues.Discord)
+                table.clear(queues.Telegram)
+                return
+            end
+            local data=gameApi:Cache()
+            if not data or not data.Honeycomb or not data.Eggs then return end
+            local snapshot=inventorySnapshot(data)
+            local additions=newItems(previous,snapshot)
+            previous=snapshot
+            for name,q in pairs(queues) do
+                if (name=="Discord" and not discordOn) or (name=="Telegram" and not telegramOn) then table.clear(q);continue end
+                for _,line in ipairs(additions) do table.insert(q,line) end
+                if #q==0 then continue end
+                local payload={event="drops",player=localPlayer.Name}
+                if name=="Discord" then payload.discord=secrets.discord
+                else payload.telegram=secrets.telegram;payload.chat=secrets.chat end
+                local n=math.min(8,#q)
+                payload.drops=table.concat(q,", ",1,n)
+                local ok,res=pcall(exchangeDrops,payload)
+                if ok and res and res[name]=="sent" then
+                    for i=1,n do table.remove(q,1) end
+                    status.Text=name.." • New items sent"
+                else status.Text=name.." • Items queued" end
+            end
+        end
+        while not closed and state do
+            local ok,err=pcall(check)
+            if not ok then logger.warn("Inventory scan",err) end
+            task.wait(10)
+        end
+    end)
     panel.AddButton("Send Test",function() state.sendReport("test") end)
     dc.Toggle(true,true)
     tg.Toggle(true,true)
