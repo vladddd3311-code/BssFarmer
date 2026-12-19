@@ -122,6 +122,7 @@ local cfg = {
 		farmposenabled = false,
 		farmposition = false,
 		prioritytokens = false,
+        ultraFeeds = false,
 		dupedtokens = false,
 		farmbadges = false,
 		badgesclaim = false,
@@ -8185,7 +8186,7 @@ do
 
 		local fieldName = tokenSys.fieldAt(data.Pos)
 		local fieldTable = tokenSys.field[fieldName]
-		local entry = { Name = true, ID = data.ID, Position = data.Pos, Icon = icon, Rainbow = data.Rainbow, Field = fieldName, End = os.clock() + data.Dur }
+		local entry = { Name = true, ID = data.ID, Position = data.Pos, Icon = icon, IconId = iconId, Rainbow = data.Rainbow, Field = fieldName, End = os.clock() + data.Dur }
 		local cat1, cat2
 		local prio = tokenPriority or { autofarm = {}, sprout = {} }
 
@@ -8335,7 +8336,26 @@ do
 
 	-- opts: the pickTarget options. xflame: true while lining up X-Flame (applies opts.range to every token kind).
 	-- Returns bestToken (take it right away) and fallbackToken ({d, v}: only if nothing else needs doing)
-	function tokenSys.pick(opts, xflame, linksOnly, preview)
+	tokenSys.feedIds={}
+    function tokenSys.isUltraFeed(entry)
+        return tokenSys.feedIds[entry.IconId or tostring(entry.Icon):match("%d+")]
+    end
+    function tokenSys.pickFeed(fields,root,usable)
+        local best,dist
+        local now=os.clock()
+        for _,field in ipairs(fields) do
+            for _,kind in ipairs({"treattoken","token","priotoken","priotokenloot","bufftoken"}) do
+                for _,entry in pairs(field[kind]) do
+                    if entry.End>now and tokenSys.isUltraFeed(entry) and usable(entry,true) then
+                        local d=flatDistanceSq(entry.Position,root)
+                        if not dist or d<dist then best,dist=entry,d end
+                    end
+                end
+            end
+        end
+        return best
+    end
+    function tokenSys.pick(opts, xflame, linksOnly, preview, feedsOnly)
 		if not preview then tokenSys.sweep() end
 
 		local autofarm = cfg.autofarm
@@ -8386,7 +8406,12 @@ do
 			return avoid or loot or opts.skipoverlap or not (autofarm.farmballoons2 or autofarm.farmmarks) or questTasks:check(entry.Position)
 		end
 
-		-- 1) token links
+		if not linksOnly and not opts.rbc and not ignorePrio and next(tokenSys.feedIds) then
+            local feed=tokenSys.pickFeed(fields,root,usable)
+            if feed then return feed end
+        end
+        if feedsOnly then return end
+        -- 1) token links
 		local bestEntry, bestDist
 		for _, fieldTable in ipairs(fields) do
 			for _, entry in pairs(fieldTable.tokenlink) do
@@ -8792,7 +8817,7 @@ do
 				return
 			end
 
-			if not festive then
+			if not festive and not (opts and not opts.rbc and not opts.ignoreprio and tokenSys.isUltraFeed(entry)) then
 				if tokenSys.helperBomb(opts) then finishRun(); return true end
 	            if entry.Icon ~= LINK_ICON then
 	                local link = tokenSys.urgentLink(opts)
@@ -51726,6 +51751,10 @@ end
 		end
 
 	collectTarget = function(options)
+        if next(tokenSys.feedIds) and not options.rbc and not options.ignoreprio and not state.fasttween then
+            local feed=tokenSys.pick(options,true,false,nil,true)
+            if feed then return tokenSys.collect(feed,options) end
+        end
 		if cfg.convert.festivegift and not state.fasttween and not options.loot and not options.rbc
 			and not options.avoid and not options.nowait and currentField then
 			local gift = tokenSys.nearestFestive(getRootPart().Position, true)
@@ -66532,7 +66561,45 @@ local combinedIconIds = {}
 					"Bear", "Cobalt", "Crimson", "Digital", "Festive", "Gummy", "Photon", "Puppy", "Tabby", "Vicious", "Windy",
 				}, nil, nil, "autofarm", "prioritybees", { Multiple = true, Tooltip = "Prioritizes selected bee types during Token Timing. Other bees remain eligible." })
 
-				farmFolder.AddDropdown("Priority Tokens", combinedIconIds, true, function(n)
+				do
+                    local names={"Treat","Sunflower Seed","Strawberry","Pineapple","Blueberry","Bitterberry","Neonberry","Moon Charm","Gingerbread Bear","Aged Gingerbread Bear","Star Treat","Atomic Treat","Coconut","Honeysuckle","Magic Bean","Marshmallow Bee"}
+                    local ids={Treat="2028574353",["Sunflower Seed"]="1952682401",Strawberry="1952679735",
+                        Pineapple="1952681305",Blueberry="1952680613",Bitterberry="6087985073",Neonberry="6087992633",
+                        ["Moon Charm"]="2306224708",["Gingerbread Bear"]="6077173317",["Star Treat"]="2028603146",
+                        Coconut="1952681863",["Magic Bean"]="2529092020",["Marshmallow Bee"]="3027672238"}
+                    local extra={}
+                    local function selectFeeds(chosen)
+                        local selected={}
+                        for _,name in ipairs(names) do
+                            if type(chosen)=="table" and chosen[name] then
+                                if ids[name] then selected[ids[name]]=true end
+                                if extra[name] then selected[extra[name]]=true end
+                                if name=="Neonberry" then selected["4483267595"]=true end
+                            end
+                        end
+                        tokenSys.feedIds=selected
+                    end
+                    selectFeeds(cfg.autofarm.ultraFeeds)
+                    farmFolder.AddDropdown("Ultra Priority Feeds",names,nil,selectFeeds,"autofarm","ultraFeeds",{Multiple=true})
+                    task.spawn(function()
+                        local ok,defs=pcall(secureCall,gameApi.EggTypes)
+                        if not ok or type(defs)~="table" then return end
+                        for _,name in ipairs(names) do
+                            local key=name:gsub(" ","")
+                            local def=defs[key] or defs[name]
+                            if type(def)~="table" and gameApi.EggCatalog.GetType then
+                                local success,value=pcall(secureCall,gameApi.EggCatalog.GetType,key)
+                                if success then def=value end
+                            end
+                            if type(def)=="table" then
+                                local id=tostring(def.TokenIcon or def.Icon or def.Image or def.IconId):match("%d+")
+                                if id and id~="0" then extra[name]=id end
+                            end
+                        end
+                        selectFeeds(cfg.autofarm.ultraFeeds)
+                    end)
+                end
+                farmFolder.AddDropdown("Priority Tokens", combinedIconIds, true, function(n)
 					for name,id in pairs(combinedIconIds) do tokenPriority.autofarm[id]=n[name] and true or nil end
 					for G, u in pairs(buffIconIds) do
 						tokenPriority.autofarm[u] = n[G] and true or nil
