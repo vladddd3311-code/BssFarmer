@@ -52283,7 +52283,21 @@ end
 			end
 		end
 
-		equipAccessory = function(label, skipRespawn)
+		state.visitShop=function(travel,active)
+            reportStatus(3)
+            for attempt=1,4 do
+                if active and not active() then return false end
+                local reached=pcall(travel)
+                if reached then
+                    task.wait(0.25)
+                    return not active or active()
+                end
+                task.wait(0.25)
+            end
+            return false
+        end
+
+        equipAccessory = function(label, skipRespawn)
 			local isOwned = nil
 
 			for _, ownedItem in ipairs(gameApi:Cache("Accessories")) do
@@ -52305,13 +52319,9 @@ end
 				return
 			end
 
-			reportStatus(3)
-			logger.log("Getting", label)
-			local succeeded = false
-
-			for i = 1, 4 do
-				succeeded = succeeded or pcall(function()
-					if label == "Bubble Mask" then
+			logger.log("Getting",label)
+            local succeeded=state.visitShop(function()
+                    if label == "Bubble Mask" then
 						goTo(locations.BlueHQ, label)
 					elseif label == "Diamond Mask" then
 						goTo(locations.DiamondMaskShop, label)
@@ -52329,15 +52339,8 @@ end
 						goTo(locations.Ace, label)
 					end
 				end)
-			end
-
-			if not succeeded then
-				task.wait(1)
-				error("return", 0)
-			end
-
-			task.wait(0.25)
-			gameApi:Event("ItemPackageEvent", "Equip", { Type = label, Category = "Accessory" })
+            if not succeeded then error("return",0) end
+            gameApi:Event("ItemPackageEvent", "Equip", { Type = label, Category = "Accessory" })
 
 			if not skipRespawn and label == "Gummy Mask" then
 				getHumanoid().Health = 0
@@ -63000,27 +63003,11 @@ do
         local function report(message) state.slotReport(slot,message) end
         local dest=locations.Mountaintop
         report("Going to Mountaintop")
-        local arrived,err=pcall(goTo,dest,"Mountaintop")
-        if not arrived then
-            report("Travel interrupted")
-            error(err,0)
-        end
-        if not active() or hive~=state.hive then report("Plan or hive changed"); return end
-        if distanceTo(dest,true)>3 then walkTo(dest,2,2) end
-        local prompt=input:pressActivateButton()
-        local label=string.lower(tostring(prompt or ""))
-        if label:find("shop",1,true) and not label:find("exit",1,true) and not label:find("leave",1,true) then
-            if not active() or hive~=state.hive then return end
-            report("Opening shop")
-            input:pressActivateButton(true)
-            task.wait(0.8)
-        elseif distanceTo(dest,true)>6 then
-            report("Shop out of reach")
-            return
-        end
-        gameApi:CacheUpdate()
+        local reached=state.visitShop(function()
+            goTo(dest,"Mountaintop")
+        end,function() return active() and hive==state.hive end)
+        if not reached then report("Travel interrupted or plan paused"); return end
         local fresh=gameApi:Cache()
-        if not active() or hive~=state.hive then report("Plan or hive changed"); return end
         if state.slotCount(fresh)~=before then report("Slot count changed"); return end
         local cost=secureCall(gameApi.ItemPackages.GetCost,package,fresh)
         local amount=state.slotPrice(cost)
@@ -63028,14 +63015,9 @@ do
         if not amount or amount<=0 then report("Price unavailable"); return end
         if honey<amount then report("Need +"..formatNumber(amount-honey).." honey"); return end
         local distance=math.floor(distanceTo(dest))
-        report("Request sent • "..distance.." studs")
         state.slotRetryAt=os.clock()+20
-        local ok,result,reason=pcall(gameApi.Event,gameApi,"ItemPackageEvent","Purchase",package)
-        if not ok then
-            report("Request error")
-            warn("[AtlasSlot]",tostring(result):sub(1,180))
-            return
-        end
+        local result,reason=gameApi:Event("ItemPackageEvent","Purchase",package)
+        report("Request sent • "..distance.." studs")
         local reply=type(reason)=="string" and reason or type(result)=="string" and result or tostring(result)
         print("[AtlasSlot] reply",reply:sub(1,120),"cost",amount,"honey",honey,"distance",distance)
         for i=1,20 do
@@ -63896,28 +63878,27 @@ do
 									end
 								else
 									logger.log("Purchasing", nextItem)
-									local ok = nil
-
-									for i2 = 1, 4 do
-										ok = ok or pcall(function()
-											if name ~= "GummyBearShop" then
-												goTo(locations[name == "MasterRoomShop" and "Ace" or name], name)
-											else
-												handlers["Glue Dispenser"](locations.GummyBearShop)
-											end
-										end)
-									end
-
-									if not ok then
-                                        error("return",0)
-                                    end
-
-                                    task.wait(0.25)
-									if not stillActive() then return end
+									local reached=state.visitShop(function()
+                                        if name=="GummyBearShop" then
+                                            handlers["Glue Dispenser"](locations.GummyBearShop)
+                                        else
+                                            goTo(locations[name=="MasterRoomShop" and "Ace" or name],name)
+                                        end
+                                    end,stillActive)
+                                    if not reached then return end
+                                    if state.progressOwned(gameApi:Cache())[nextItem] then return end
                                     gameApi:Event("ItemPackageEvent", "Purchase", itemPackage)
-                                    task.wait(0.5)
-                                    gameApi:CacheUpdate()
-                                    playerData=gameApi:Cache()
+                                    local bought=false
+                                    for attempt=1,5 do
+                                        task.wait(0.5)
+                                        gameApi:CacheUpdate()
+                                        playerData=gameApi:Cache()
+                                        if state.progressOwned(playerData)[nextItem] then bought=true; break end
+                                    end
+                                    if not bought then
+                                        controls["Next Item"].Text="Unconfirmed: "..nextItem
+                                        return
+                                    end
                                     if not state.disconnect and cfg.webhook.enabled and cfg.webhook.url~="" then
                                         discord.Send("Atlas Progression", "Purchased "..nextItem.."\nTimestamp: <t:"..os.time()..":R>")
                                     end
